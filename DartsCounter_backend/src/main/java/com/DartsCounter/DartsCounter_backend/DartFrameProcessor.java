@@ -41,9 +41,12 @@ class DartFrameProcessor {
     private final int stableFrames;
     private final int processWidth;
     private final boolean tipAtTop;
+    // Schattenerkennung: kostet Rechenzeit (auf dem Pi zu viel), hilft aber, wenn der Werfer über der Scheibe steht
+    // und sein Schatten über das Bild wandert
+    private final boolean shadows;
 
-    // ohne Schattenerkennung: spart viel Rechenzeit, Schatten würden ohnehin verworfen
-    private BackgroundSubtractorMOG2 backSub = newBackSub();
+    private BackgroundSubtractorMOG2 backSub;
+    private int frozenFrames;   // Bilder in Folge, in denen der Hintergrund nicht dazugelernt hat
     private DartTracker tracker;
     private Size blurSize;
     private Mat openKernel;
@@ -69,6 +72,12 @@ class DartFrameProcessor {
     volatile boolean lastBigMotion;
 
     DartFrameProcessor(int fps, int stableFrames, int processWidth, boolean tipAtTop) {
+        this(fps, stableFrames, processWidth, tipAtTop, false);
+    }
+
+    DartFrameProcessor(int fps, int stableFrames, int processWidth, boolean tipAtTop, boolean shadows) {
+        this.shadows = shadows;
+        this.backSub = newBackSub();
         this.fps = fps;
         this.stableFrames = stableFrames;
         this.processWidth = processWidth;
@@ -83,8 +92,8 @@ class DartFrameProcessor {
         return skipped;
     }
 
-    private static BackgroundSubtractorMOG2 newBackSub() {
-        return Video.createBackgroundSubtractorMOG2(500, 16, false);
+    private BackgroundSubtractorMOG2 newBackSub() {
+        return Video.createBackgroundSubtractorMOG2(500, 16, shadows);
     }
 
     /** @return Spalten (im Kamerabild) der Pfeile, die mit diesem Bild neu erkannt wurden */
@@ -122,7 +131,13 @@ class DartFrameProcessor {
         glitchFrames = 0;
         tiny.copyTo(prevTiny);
 
-        backSub.apply(work, mask);
+        // Während sich etwas Großes bewegt (Werfer, Schatten), lernt der Hintergrund nicht dazu. Sonst werden Pfeile,
+        // die in dieser Zeit landen, schon in den Hintergrund übernommen, bevor sie gemeldet werden konnten.
+        // Höchstens 3 s am Stück, damit eine dauerhafte Änderung irgendwann doch gelernt wird.
+        // In der ersten Sekunde nach einem (Neu-)Start nie: da muss der Hintergrund erst entstehen.
+        boolean freeze = lastBigMotion && learnedFrames >= fps && frozenFrames < fps * 3;
+        frozenFrames = freeze ? frozenFrames + 1 : 0;
+        backSub.apply(work, mask, freeze ? 0 : -1);
         // Schatten (Grauwert 127) und unsichere Pixel verwerfen, nur echte Veränderung (255) behalten
         Imgproc.threshold(mask, mask, 200, 255, Imgproc.THRESH_BINARY);
 

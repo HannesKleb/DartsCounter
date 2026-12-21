@@ -39,6 +39,7 @@ public class ArrowDetection {
     private final String[] lockControls;
     private final boolean saveFrames;
     private final boolean record;
+    private final boolean shadows;
     private final String dataDir;
 
     public ArrowDetection(ThrowCollector collector,
@@ -54,6 +55,7 @@ public class ArrowDetection {
                           @Value("${dartscounter.camera.controls-lock:}") String[] lockControls,
                           @Value("${dartscounter.debug.save-frames:false}") boolean saveFrames,
                           @Value("${dartscounter.debug.record:false}") boolean record,
+                          @Value("${dartscounter.detection.shadows:false}") boolean shadows,
                           @Value("${dartscounter.data-dir:${user.home}/dartscounter-data}") String dataDir) {
         this.collector = collector;
         this.widthPx = widthPx;
@@ -68,6 +70,7 @@ public class ArrowDetection {
         this.lockControls = lockControls;
         this.saveFrames = saveFrames;
         this.record = record;
+        this.shadows = shadows;
         this.dataDir = dataDir;
     }
 
@@ -248,7 +251,7 @@ public class ArrowDetection {
             new File("subFrames").mkdirs();
         }
 
-        DartFrameProcessor processor = new DartFrameProcessor(fps, stableFrames, processWidth, tipAtTop);
+        DartFrameProcessor processor = new DartFrameProcessor(fps, stableFrames, processWidth, tipAtTop, shadows);
         Mat frame = new Mat();
         Mat raw = new Mat();
         int frameCount = 0;
