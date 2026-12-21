@@ -201,6 +201,8 @@ public class ArrowDetection {
     private VideoCapture openCameraNow(int camera, int index) {
         int[] apis = WINDOWS ? new int[] {Videoio.CAP_DSHOW, Videoio.CAP_MSMF, Videoio.CAP_ANY} : new int[] {Videoio.CAP_ANY};
         Mat probe = new Mat();
+        VideoCapture fallback = null; // liefert Bilder, aber kleiner als eingestellt
+        int fallbackWidth = 0;
         try {
             for (int api : apis) {
                 VideoCapture capture = new VideoCapture(index, api);
@@ -213,16 +215,34 @@ public class ArrowDetection {
                 capture.set(Videoio.CAP_PROP_FRAME_WIDTH, widthPx);
                 capture.set(Videoio.CAP_PROP_FRAME_HEIGHT, heightPx);
                 capture.set(Videoio.CAP_PROP_FPS, fps); // weniger Bilder pro Sekunde entlasten den Pi
-                for (int i = 0; i < 20; i++) {
-                    if (capture.read(probe) && !probe.empty()) {
-                        if (WINDOWS) System.out.println("Kamera " + (camera + 1) + ": geöffnet mit " + capture.getBackendName());
-                        return capture;
-                    }
+                boolean ok = false;
+                for (int i = 0; i < 20 && !ok; i++) ok = capture.read(probe) && !probe.empty();
+                if (!ok) {
+                    System.out.println("Kamera " + (camera + 1) + ": " + capture.getBackendName() + " liefert keine Bilder");
+                    capture.release();
+                    continue;
                 }
-                System.out.println("Kamera " + (camera + 1) + ": " + capture.getBackendName() + " liefert keine Bilder");
-                capture.release();
+                if (probe.cols() >= widthPx) {
+                    if (WINDOWS) System.out.println("Kamera " + (camera + 1) + ": geöffnet mit " + capture.getBackendName());
+                    if (fallback != null) fallback.release();
+                    return capture;
+                }
+                // kleiner als gewünscht (manche Treiber ignorieren die Auflösung): andere Schnittstelle probieren
+                System.out.println("Kamera " + (camera + 1) + ": " + capture.getBackendName() + " liefert nur "
+                        + probe.cols() + "x" + probe.rows() + " statt " + widthPx + "x" + heightPx);
+                if (probe.cols() > fallbackWidth) {
+                    if (fallback != null) fallback.release();
+                    fallback = capture;
+                    fallbackWidth = probe.cols();
+                } else {
+                    capture.release();
+                }
             }
-            return null;
+            if (fallback != null) {
+                System.out.println("Kamera " + (camera + 1) + ": nimmt " + fallback.getBackendName() + " mit " + fallbackWidth
+                        + " px Breite (Erkennung dadurch ungenauer)");
+            }
+            return fallback;
         } finally {
             probe.release();
         }
