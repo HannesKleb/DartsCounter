@@ -1,5 +1,6 @@
 /********* Kameras kalibrieren *********/
-// Ablauf: Testwurf -> Backend erkennt ihn (pendingCameras) -> Stelle auf der Scheibe genau markieren
+// Ablauf: Testwurf -> Backend erkennt ihn (pendingCameras) und schätzt die Stelle (guess) -> Markierung steht
+// dort und wird auf die echte Einstichstelle gezogen
 // -> "Position bestätigen" schickt {x, y} in mm (Ursprung Bullseye, x rechts, y unten) -> nach genug
 // Würfen "Fertig", das Backend berechnet die Kameras.
 
@@ -11,7 +12,11 @@ const POINTS_KEY = "calibration.points"; // nur Klickpositionen dieser Kalibrier
 let status = null;
 let pollTimer = null;
 let marker = null;         // {x, y} in mm, solange eine Position gewählt wird
+let markerIsGuess = false; // Markierung steht noch unverändert auf der Vermutung vom Backend
+let guessKey = null;       // zuletzt übernommene Vermutung, damit sie nicht ständig neu gesetzt wird
 let dragging = false;
+let grabOffset = { x: 0, y: 0 }; // Markierung angefasst: Abstand Finger -> Markierung beibehalten
+const GRAB_MM = 15;        // so nah am Finger zählt die Markierung als angefasst
 let busy = false;
 let boardSvg = null;
 let lensSvg = null;
@@ -184,13 +189,29 @@ function applyStatus(next) {
     status = next;
     if (!status?.pendingCameras) {
         marker = null;
-    } else if (!wasPending) {
-        // neuer Wurf: Ergebnis vom letzten Mal ausblenden
-        document.getElementById("calib-result").hidden = true;
+        markerIsGuess = false;
+        guessKey = null;
+    } else {
+        if (!wasPending) {
+            // neuer Wurf: Ergebnis vom letzten Mal ausblenden
+            document.getElementById("calib-result").hidden = true;
+        }
+        applyGuess(status.guess);
     }
     if (status?.active) startPolling();
     else stopPolling();
     render();
+}
+
+// Vermutung übernehmen, solange die Markierung nicht von Hand verschoben wurde
+// (melden weitere Kameras denselben Wurf, wird die Vermutung genauer)
+function applyGuess(guess) {
+    if (!guess) return;
+    const key = `${guess.x},${guess.y}`;
+    if (key === guessKey || (marker && !markerIsGuess) || dragging) return;
+    guessKey = key;
+    marker = clampToBoard(guess.x, guess.y);
+    markerIsGuess = true;
 }
 
 function render() {
@@ -229,7 +250,9 @@ function renderRun() {
         prompt.replaceChildren(
             h("strong", { text: "Wurf erkannt" }),
             h("span", { text: ` von ${joinGerman(names)}. ` }),
-            h("span", { text: marker ? "Markierung genau ausrichten und bestätigen." : "Tippe auf der Scheibe die Stelle an, an der der Pfeil steckt." }));
+            h("span", { text: markerIsGuess
+                ? "Die Markierung steht auf der Vermutung. Zieh sie genau auf die Einstichstelle und bestätige."
+                : marker ? "Markierung genau ausrichten und bestätigen." : "Tippe auf der Scheibe die Stelle an, an der der Pfeil steckt." }));
     } else {
         prompt.replaceChildren(
             h("strong", { text: "Wirf einen Pfeil" }),
@@ -325,7 +348,7 @@ function renderMarker() {
     }
     const { x, y } = marker;
     group.replaceChildren(
-        svgEl("circle", { cx: x, cy: y, r: 9, class: "calib-marker-ring" }),
+        svgEl("circle", { cx: x, cy: y, r: 9, class: `calib-marker-ring${markerIsGuess ? " guess" : ""}` }),
         svgEl("line", { x1: x - 14, y1: y, x2: x - 4, y2: y, class: "calib-marker-line" }),
         svgEl("line", { x1: x + 4, y1: y, x2: x + 14, y2: y, class: "calib-marker-line" }),
         svgEl("line", { x1: x, y1: y - 14, x2: x, y2: y - 4, class: "calib-marker-line" }),
@@ -338,7 +361,7 @@ function renderMarker() {
 
     const field = fieldFromXY(x, y);
     document.getElementById("calib-position").textContent =
-        `Feld ${field === "M" ? "außerhalb" : fieldLabel(field)}, ${mm(Math.hypot(x, y))} von der Mitte. Pfeiltasten verschieben um 1 mm, Enter bestätigt.`;
+        `${markerIsGuess ? "Vermutung: " : ""}Feld ${field === "M" ? "außerhalb" : fieldLabel(field)}, ${mm(Math.hypot(x, y))} von der Mitte. Pfeiltasten verschieben um 1 mm, Enter bestätigt.`;
 }
 
 function positionLens() {
@@ -370,6 +393,7 @@ function renderResult(result) {
             : null,
         h("div", { class: "settings-row" },
             h("button", { class: "input-btn", text: "Neu kalibrieren", onclick: startCalibration }),
+            h("button", { class: "input-btn", text: "Erkennung testen", onclick: () => bar("cameraTest.html") }),
             h("button", { class: "input-btn primary-btn", text: "Zu den Einstellungen", onclick: () => bar("settings.html") }))
     ].filter(Boolean));
     section.hidden = false;
@@ -405,6 +429,10 @@ function initBoardInput() {
         event.preventDefault();
         dragging = true;
         boardSvg.setPointerCapture(event.pointerId);
+        // Markierung angefasst: mitziehen statt unter den Finger springen
+        const p = toBoard(event.clientX, event.clientY);
+        const near = marker && Math.hypot(marker.x - p.x, marker.y - p.y) <= GRAB_MM;
+        grabOffset = near ? { x: marker.x - p.x, y: marker.y - p.y } : { x: 0, y: 0 };
         moveMarkerTo(event);
     });
     boardSvg.addEventListener("pointermove", (event) => {
@@ -422,13 +450,15 @@ function initBoardInput() {
 
 function moveMarkerTo(event) {
     const p = toBoard(event.clientX, event.clientY);
-    marker = clampToBoard(p.x, p.y);
+    marker = clampToBoard(p.x + grabOffset.x, p.y + grabOffset.y);
+    markerIsGuess = false;
     renderRun();
 }
 
 function nudge(dx, dy) {
     if (!marker || busy) return;
     marker = clampToBoard(marker.x + dx, marker.y + dy);
+    markerIsGuess = false;
     renderRun();
 }
 
@@ -443,6 +473,7 @@ function onKey(event) {
         confirmPoint();
     } else if (event.key === "Escape") {
         marker = null;
+        markerIsGuess = false;
         renderRun();
     }
 }

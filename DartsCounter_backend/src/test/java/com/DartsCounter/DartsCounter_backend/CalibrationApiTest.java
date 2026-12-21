@@ -84,7 +84,13 @@ class CalibrationApiTest {
         for (int i = 0; i < 10; i++) {
             double[] p = CalibrationMathTest.randomBoardPoint(random);
             throwAt(p[0], p[1], random);
-            mvc.perform(get("/services/calibration")).andExpect(jsonPath("$.pendingCameras.length()").value(3));
+            JsonNode pending = json.readTree(mvc.perform(get("/services/calibration")).andReturn().getResponse().getContentAsString());
+            assertEquals(3, pending.get("pendingCameras").size());
+            // ab genug Würfen rechnet die Vermutung mit der vorläufigen Kalibrierung und liegt nah am echten Punkt
+            if (i >= 9) {
+                double dist = Math.hypot(pending.get("guess").get("x").asDouble() - p[0], pending.get("guess").get("y").asDouble() - p[1]);
+                assertTrue(dist < 5, "Vermutung " + dist + " mm daneben");
+            }
             JsonNode status = call("/services/calibration/point", Map.of("x", p[0], "y", p[1]), 200);
             assertEquals(i + 1, status.get("samples").asInt());
         }

@@ -33,7 +33,8 @@ public class CalibrationService {
     public record CameraInfo(int camera, int samples, Double rmsPx, boolean calibrated, Integer discarded) {}
 
     public record Status(boolean active, boolean calibrated, String createdAt, Double errorMm, Double maxErrorMm,
-                         int samples, int minSamples, int recommendedSamples, List<Integer> pendingCameras, List<CameraInfo> cameras) {}
+                         int samples, int minSamples, int recommendedSamples, List<Integer> pendingCameras, List<CameraInfo> cameras,
+                         Triangulator.Point guess) {}
 
     // Inhalt von calibration.json
     record Saved(String createdAt, Double errorMm, Double maxErrorMm,
@@ -49,6 +50,7 @@ public class CalibrationService {
     private boolean active;
     private final List<ThrowSample> samples = new ArrayList<>();
     private Map<Integer, Double> pending;                  // erkannter Wurf, wartet auf Klick
+    private Triangulator.Point pendingGuess;               // geschätzte Position dieses Wurfs (Startpunkt für den Klick)
 
     public CalibrationService(@Value("${dartscounter.data-dir:${user.home}/dartscounter-data}") String dataDir,
                               @Value("${dartscounter.cameras}") String[] cameras,
@@ -89,6 +91,7 @@ public class CalibrationService {
         } else {
             pending = new TreeMap<>(pixels); // neuer Wurf ersetzt einen noch nicht angeklickten
         }
+        pendingGuess = guess(pending);
         return true;
     }
 
@@ -181,7 +184,8 @@ public class CalibrationService {
                 saved != null ? saved.errorMm() : null,
                 saved != null ? saved.maxErrorMm() : null,
                 current.size(), CameraModel.MIN_SAMPLES, CameraModel.RECOMMENDED_SAMPLES,
-                pending == null ? null : List.copyOf(pending.keySet()), cams);
+                pending == null ? null : List.copyOf(pending.keySet()), cams,
+                pending == null ? null : pendingGuess);
     }
 
     /** Modelle für das Spiel: kalibriert, sonst die grobe Schätzung aus der Konfiguration. */
@@ -197,6 +201,26 @@ public class CalibrationService {
 
     private void requireActive() {
         if (!active) throw new ApiException(HttpStatus.CONFLICT, "Es läuft keine Kalibrierung.");
+    }
+
+    /**
+     * Schätzung für einen erkannten Wurf: Kameras mit genug Würfen rechnen schon mit der vorläufigen Kalibrierung,
+     * die anderen mit der gespeicherten bzw. der groben Schätzung aus der Konfiguration. Null, wenn keine Schätzung
+     * möglich ist (nur eine Kamera) oder sie weit neben der Scheibe läge.
+     */
+    private Triangulator.Point guess(Map<Integer, Double> pixels) {
+        Map<Integer, CameraModel> models = new HashMap<>(saved != null ? saved.models() : nominal);
+        for (int cam : pixels.keySet()) {
+            List<CameraModel.Sample> camSamples = samplesFor(cam);
+            if (camSamples.size() < CameraModel.MIN_SAMPLES) continue;
+            CameraModel.Fit fit = CameraModel.fitRobust(camSamples);
+            if (fit != null) models.put(cam, fit.model());
+        }
+        Triangulator.Point p = Triangulator.locate(pixels, models);
+        if (p == null || !Double.isFinite(p.x()) || !Double.isFinite(p.y()) || Math.hypot(p.x(), p.y()) > MAX_BOARD_MM * 1.5) {
+            return null;
+        }
+        return new Triangulator.Point(round(p.x()), round(p.y()));
     }
 
     private List<CameraModel.Sample> samplesFor(int cam) {

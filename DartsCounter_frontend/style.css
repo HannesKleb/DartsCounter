@@ -1647,6 +1647,29 @@ button:active:not(:disabled) {
     stroke: var(--text);
     stroke-width: 1.6;
 }
+.test-dot {
+    fill: var(--accent);
+    stroke: var(--bg);
+    stroke-width: 0.8;
+    opacity: 0.55;
+}
+.test-dot.newest {
+    opacity: 1;
+    stroke: #fff;
+    stroke-width: 1.8;
+}
+.test-last {
+    font-size: 1.4rem;
+    margin: 8px 0 12px;
+}
+.test-list {
+    margin-top: 12px;
+    padding-left: 1.6em;
+    line-height: 1.6;
+}
+.calib-marker-ring.guess {
+    stroke-dasharray: 3 2; /* gestrichelt: nur geschätzt, noch nicht bestätigt */
+}
 .calib-marker-line {
     stroke: var(--text);
     stroke-width: 1.6;
