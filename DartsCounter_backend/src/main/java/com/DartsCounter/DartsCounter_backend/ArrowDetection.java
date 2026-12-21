@@ -200,52 +200,59 @@ public class ArrowDetection {
 
     private VideoCapture openCameraNow(int camera, int index) {
         int[] apis = WINDOWS ? new int[] {Videoio.CAP_DSHOW, Videoio.CAP_MSMF, Videoio.CAP_ANY} : new int[] {Videoio.CAP_ANY};
-        Mat probe = new Mat();
-        VideoCapture fallback = null; // liefert Bilder, aber kleiner als eingestellt
-        int fallbackWidth = 0;
-        try {
-            for (int api : apis) {
-                VideoCapture capture = new VideoCapture(index, api);
-                if (!capture.isOpened()) {
-                    capture.release();
-                    continue;
-                }
-                // MJPG vor der Auflösung setzen: drei unkomprimierte Kameras passen nicht durch die USB-Bandbreite
-                capture.set(Videoio.CAP_PROP_FOURCC, VideoWriter.fourcc('M', 'J', 'P', 'G'));
-                capture.set(Videoio.CAP_PROP_FRAME_WIDTH, widthPx);
-                capture.set(Videoio.CAP_PROP_FRAME_HEIGHT, heightPx);
-                capture.set(Videoio.CAP_PROP_FPS, fps); // weniger Bilder pro Sekunde entlasten den Pi
-                boolean ok = false;
-                for (int i = 0; i < 20 && !ok; i++) ok = capture.read(probe) && !probe.empty();
-                if (!ok) {
-                    System.out.println("Kamera " + (camera + 1) + ": " + capture.getBackendName() + " liefert keine Bilder");
-                    capture.release();
-                    continue;
-                }
-                if (probe.cols() >= widthPx) {
+        // manche Treiber übernehmen die Auflösung nur, wenn sie vor dem Format (MJPG) gesetzt wird, andere umgekehrt
+        boolean[] sizeFirstOptions = WINDOWS ? new boolean[] {false, true} : new boolean[] {false};
+        int bestApi = -1, bestWidth = 0;
+        boolean bestSizeFirst = false;
+        for (int api : apis) {
+            for (boolean sizeFirst : sizeFirstOptions) {
+                VideoCapture capture = tryOpen(index, api, sizeFirst);
+                if (capture == null) continue;
+                int width = (int) capture.get(Videoio.CAP_PROP_FRAME_WIDTH);
+                if (width >= widthPx) {
                     if (WINDOWS) System.out.println("Kamera " + (camera + 1) + ": geöffnet mit " + capture.getBackendName());
-                    if (fallback != null) fallback.release();
                     return capture;
                 }
-                // kleiner als gewünscht (manche Treiber ignorieren die Auflösung): andere Schnittstelle probieren
+                // kleiner als gewünscht: merken, freigeben (sonst ist die Kamera belegt) und weiter probieren
                 System.out.println("Kamera " + (camera + 1) + ": " + capture.getBackendName() + " liefert nur "
-                        + probe.cols() + "x" + probe.rows() + " statt " + widthPx + "x" + heightPx);
-                if (probe.cols() > fallbackWidth) {
-                    if (fallback != null) fallback.release();
-                    fallback = capture;
-                    fallbackWidth = probe.cols();
-                } else {
-                    capture.release();
+                        + width + " px Breite statt " + widthPx);
+                capture.release();
+                if (width > bestWidth) {
+                    bestWidth = width;
+                    bestApi = api;
+                    bestSizeFirst = sizeFirst;
                 }
             }
-            if (fallback != null) {
-                System.out.println("Kamera " + (camera + 1) + ": nimmt " + fallback.getBackendName() + " mit " + fallbackWidth
-                        + " px Breite (Erkennung dadurch ungenauer)");
+        }
+        if (bestApi < 0) return null;
+        System.out.println("Kamera " + (camera + 1) + ": nur " + bestWidth + " px Breite möglich (Erkennung dadurch ungenauer). "
+                + "Anderen USB-Anschluss probieren.");
+        return tryOpen(index, bestApi, bestSizeFirst);
+    }
+
+    // öffnen, einstellen und prüfen, ob wirklich Bilder kommen; sonst null
+    private VideoCapture tryOpen(int index, int api, boolean sizeFirst) {
+        VideoCapture capture = new VideoCapture(index, api);
+        if (!capture.isOpened()) {
+            capture.release();
+            return null;
+        }
+        // MJPG: drei unkomprimierte Kameras passen nicht durch die USB-Bandbreite
+        if (!sizeFirst) capture.set(Videoio.CAP_PROP_FOURCC, VideoWriter.fourcc('M', 'J', 'P', 'G'));
+        capture.set(Videoio.CAP_PROP_FRAME_WIDTH, widthPx);
+        capture.set(Videoio.CAP_PROP_FRAME_HEIGHT, heightPx);
+        if (sizeFirst) capture.set(Videoio.CAP_PROP_FOURCC, VideoWriter.fourcc('M', 'J', 'P', 'G'));
+        capture.set(Videoio.CAP_PROP_FPS, fps); // weniger Bilder pro Sekunde entlasten den Pi
+        Mat probe = new Mat();
+        try {
+            for (int i = 0; i < 20; i++) {
+                if (capture.read(probe) && !probe.empty()) return capture;
             }
-            return fallback;
         } finally {
             probe.release();
         }
+        capture.release();
+        return null;
     }
 
     private void run(int camera, String source, CameraDiagnostics diag) {
