@@ -1,5 +1,6 @@
 /********* Erkennung testen *********/
-// Nach dem Kalibrieren: Pfeile werfen und sehen, wo das Backend sie erkennt (/services/lastHit).
+// Nach dem Kalibrieren: Pfeile werfen und sehen, wo das Backend sie erkennt (/services/hits?after=id, damit bei
+// schnellen Würfen hintereinander keiner verloren geht).
 // Jeder neue Treffer erscheint als Punkt auf der Scheibe, mit Feld und Punktzahl.
 
 const TEST_POLL_MS = 500;
@@ -78,10 +79,10 @@ function startTestPolling() {
     if (testTimer) return;
     testTimer = setInterval(async () => {
         try {
-            const hit = await fetchLastHit();
-            if (hit && hit.id !== lastHitId) {
-                lastHitId = hit.id;
-                hits = [hit, ...hits].slice(0, MAX_HITS);
+            const fresh = await servicesJson(`/hits?after=${lastHitId ?? 0}`) ?? [];
+            if (fresh.length) {
+                lastHitId = fresh.at(-1).id;
+                hits = [...fresh.reverse(), ...hits].slice(0, MAX_HITS);
                 renderHits();
             }
             // Kalibrier- und Kamerastatus seltener abfragen

@@ -54,6 +54,7 @@ class DartFrameProcessor {
     private final Mat prevTiny = new Mat();
     private final Mat tinyDiff = new Mat();
     private int glitchFrames;
+    private int globalFrames;  // Bilder in Folge mit sehr viel Veränderung
     private int skipped;
     private int learnedFrames; // Bilder seit dem (Neu-)Start der Hintergrund-Erkennung
     private final Mat mask = new Mat();
@@ -132,16 +133,24 @@ class DartFrameProcessor {
             changed = 0;
         }
         if (changed > GLOBAL_CHANGE_SHARE) {
-            // Lichtwechsel: Hintergrund neu lernen statt lauter Fehlalarme
+            mask.copyTo(cleaned);
+            lastTips = List.of();
+            lastBigMotion = true;
+            // kurz (Gestell wackelt beim Einschlag, Schatten vom Werfer): Hintergrund behalten, sonst würden noch
+            // nicht gemeldete Pfeile in den Hintergrund übernommen und gingen verloren
+            if (++globalFrames < fps) {
+                tracker.update(List.of(), true);
+                return List.of();
+            }
+            // hält länger an: Lichtwechsel, Hintergrund neu lernen statt lauter Fehlalarme
+            globalFrames = 0;
             backSub = newBackSub();
             learnedFrames = 0;
             tracker.reset(fps);
             resets++;
-            mask.copyTo(cleaned);
-            lastTips = List.of();
-            lastBigMotion = true;
             return List.of();
         }
+        globalFrames = 0;
 
         Imgproc.blur(mask, tmp, blurSize);
         Imgproc.morphologyEx(tmp, cleaned, Imgproc.MORPH_OPEN, openKernel);

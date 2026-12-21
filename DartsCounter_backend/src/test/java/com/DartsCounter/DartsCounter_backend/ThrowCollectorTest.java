@@ -1,0 +1,63 @@
+package com.DartsCounter.DartsCounter_backend;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ThrowCollectorTest {
+    @TempDir
+    Path dataDir;
+
+    private CalibrationService calibration;
+    private ThrowCollector collector;
+
+    @BeforeEach
+    void setUp() {
+        calibration = new CalibrationService(dataDir.toString(), new String[] {"0", "2", "4"},
+                new double[] {0, 120, 240}, 500, 60, 640);
+        collector = new ThrowCollector(calibration, 60_000, new String[] {"0", "2", "4"}); // Zeitfenster spielt keine Rolle
+    }
+
+    private double px(int cam, double x, double y) {
+        return calibration.models().get(cam).pixel(x, y);
+    }
+
+    @Test
+    void throwIsFinishedAsSoonAsAllCamerasReported() {
+        for (int cam = 0; cam < 3; cam++) collector.report(cam, px(cam, 0, -103));
+        ThrowCollector.Hit hit = collector.lastHit();
+        assertEquals("T20", hit.field());
+    }
+
+    @Test
+    void quickThrowsAreNotMixedUp() {
+        // Pfeil 2 kommt, bevor Kamera 2 und 3 Pfeil 1 gemeldet haben (langsamere Kameras)
+        collector.report(0, px(0, 0, -103));     // Pfeil 1: T20
+        collector.report(0, px(0, 0, -166));     // Pfeil 2: D20 (Kamera 1 schon beim zweiten)
+        collector.report(1, px(1, 0, -103));
+        collector.report(2, px(2, 0, -103));     // Pfeil 1 komplett
+        assertEquals("T20", collector.lastHit().field());
+        collector.report(1, px(1, 0, -166));
+        collector.report(2, px(2, 0, -166));     // Pfeil 2 komplett
+
+        List<ThrowCollector.Hit> hits = collector.hitsAfter(0);
+        assertEquals(2, hits.size());
+        assertEquals("T20", hits.get(0).field());
+        assertEquals("D20", hits.get(1).field());
+        assertTrue(collector.hitsAfter(hits.get(1).id()).isEmpty());
+    }
+
+    @Test
+    void singleCameraIsNotAHit() {
+        collector.report(0, 300);
+        collector.flush();
+        assertNull(collector.lastHit());
+    }
+}
