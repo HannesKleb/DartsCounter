@@ -88,6 +88,14 @@ public class ArrowDetection {
         }
     }
 
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     public boolean isRunning() {
         return running.get();
     }
@@ -147,23 +155,50 @@ public class ArrowDetection {
         }
     }
 
+    /**
+     * Öffnet eine Kamera und prüft, ob sie wirklich Bilder liefert. Unter Windows klappt je nach Kamera und Treiber
+     * mal DirectShow, mal Media Foundation, deshalb werden beide probiert.
+     */
+    private VideoCapture openCamera(int camera, int index) {
+        int[] apis = WINDOWS ? new int[] {Videoio.CAP_DSHOW, Videoio.CAP_MSMF, Videoio.CAP_ANY} : new int[] {Videoio.CAP_ANY};
+        Mat probe = new Mat();
+        try {
+            for (int api : apis) {
+                VideoCapture capture = new VideoCapture(index, api);
+                if (!capture.isOpened()) {
+                    capture.release();
+                    continue;
+                }
+                // MJPG vor der Auflösung setzen: drei unkomprimierte Kameras passen nicht durch die USB-Bandbreite
+                capture.set(Videoio.CAP_PROP_FOURCC, VideoWriter.fourcc('M', 'J', 'P', 'G'));
+                capture.set(Videoio.CAP_PROP_FRAME_WIDTH, widthPx);
+                capture.set(Videoio.CAP_PROP_FRAME_HEIGHT, heightPx);
+                capture.set(Videoio.CAP_PROP_FPS, fps); // weniger Bilder pro Sekunde entlasten den Pi
+                for (int i = 0; i < 20; i++) {
+                    if (capture.read(probe) && !probe.empty()) {
+                        if (WINDOWS) System.out.println("Kamera " + (camera + 1) + ": geöffnet mit " + capture.getBackendName());
+                        return capture;
+                    }
+                }
+                System.out.println("Kamera " + (camera + 1) + ": " + capture.getBackendName() + " liefert keine Bilder");
+                capture.release();
+            }
+            return null;
+        } finally {
+            probe.release();
+        }
+    }
+
     private void run(int camera, String source, CameraDiagnostics diag) {
         boolean live = source.matches("\\d+");
         diag.state("wird geöffnet");
-        VideoCapture capture = live
-                ? new VideoCapture(Integer.parseInt(source), WINDOWS ? Videoio.CAP_DSHOW : Videoio.CAP_ANY)
-                : new VideoCapture(source);
-        if (!capture.isOpened()) {
+        VideoCapture capture = live ? openCamera(camera, Integer.parseInt(source)) : new VideoCapture(source);
+        if (capture == null || !capture.isOpened()) {
             System.out.println("Kamera " + (camera + 1) + " nicht erreichbar: " + source);
             diag.state("nicht erreichbar");
             return;
         }
         diag.state("läuft");
-        // MJPG vor der Auflösung setzen: drei unkomprimierte Kameras passen nicht durch die USB-Bandbreite des Pi
-        capture.set(Videoio.CAP_PROP_FOURCC, VideoWriter.fourcc('M', 'J', 'P', 'G'));
-        capture.set(Videoio.CAP_PROP_FRAME_WIDTH, widthPx);
-        capture.set(Videoio.CAP_PROP_FRAME_HEIGHT, heightPx);
-        capture.set(Videoio.CAP_PROP_FPS, fps); // weniger Bilder pro Sekunde entlasten den Pi
         // Schnell entpacken: die rohen JPEG-Daten holen und gleich in halber Größe entpacken (etwa doppelt so schnell),
         // wenn ohnehin auf halber Breite gerechnet wird. Liefert die Kamera keine Rohdaten, normal weiter.
         boolean fastDecode = fastDecodeEnabled && live && !WINDOWS && processWidth * 2 <= widthPx
@@ -181,6 +216,7 @@ public class ArrowDetection {
         Mat frame = new Mat();
         Mat raw = new Mat();
         int frameCount = 0;
+        int failedGrabs = 0;
         // Viele Kameras ignorieren die eingestellte Bildrate und liefern 30 Bilder/s. Ausgewertet werden nur so viele,
         // wie in dartscounter.camera.fps steht; die übrigen werden nur abgeholt (grab), nicht entpackt.
         long intervalNs = 1_000_000_000L / Math.max(1, fps);
@@ -193,7 +229,13 @@ public class ArrowDetection {
         try {
             while (running.get()) {
                 if (live) {
-                    if (!capture.grab()) break;
+                    if (!capture.grab()) {
+                        // einzelne Aussetzer (USB, Treiber) überstehen, erst nach etwa 3 s am Stück aufgeben
+                        if (++failedGrabs > 60) break;
+                        sleepQuietly(50);
+                        continue;
+                    }
+                    failedGrabs = 0;
                     long now = System.nanoTime();
                     if (now < nextFrameNs) continue; // zu früh: überspringen
                     nextFrameNs = Math.max(nextFrameNs + intervalNs, now - intervalNs);
@@ -263,7 +305,8 @@ public class ArrowDetection {
             raw.release();
             processor.release();
         }
-        diag.state("beendet");
-        System.out.println("Kamera " + (camera + 1) + ": beendet");
+        String why = !running.get() ? "gestoppt" : live ? "liefert keine Bilder mehr (Kabel/USB prüfen)" : "Video zu Ende";
+        diag.state("beendet: " + why);
+        System.out.println("Kamera " + (camera + 1) + ": beendet, " + why + " (" + frameCount + " Bilder)");
     }
 }

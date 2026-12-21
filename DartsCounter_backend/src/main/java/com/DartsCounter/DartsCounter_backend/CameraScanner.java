@@ -22,29 +22,36 @@ public class CameraScanner {
     public Map<Integer, byte[]> snapshots(int maxToTry) {
         Map<Integer, byte[]> found = new LinkedHashMap<>();
         for (int i = 0; i < maxToTry; i++) {
-            VideoCapture cap = open(i);
-            if (!cap.isOpened()) continue;
-            System.out.printf("Kamera gefunden! Index: %d | Auflösung: %.0fx%.0f | Backend: %s%n", i,
-                    cap.get(Videoio.CAP_PROP_FRAME_WIDTH), cap.get(Videoio.CAP_PROP_FRAME_HEIGHT), cap.getBackendName());
-            Mat frame = new Mat();
-            byte[] jpeg = null;
-            // die ersten Bilder sind oft schwarz, solange die Belichtung noch anläuft
-            for (int n = 0; n < 15 && cap.read(frame); n++) { }
-            if (!frame.empty()) {
-                MatOfByte buf = new MatOfByte();
-                Imgcodecs.imencode(".jpg", frame, buf);
-                jpeg = buf.toArray();
-                buf.release();
+            for (int api : apis()) {
+                VideoCapture cap = new VideoCapture(i, api);
+                if (!cap.isOpened()) {
+                    cap.release();
+                    continue;
+                }
+                Mat frame = new Mat();
+                // die ersten Bilder sind oft schwarz, solange die Belichtung noch anläuft
+                for (int n = 0; n < 15 && cap.read(frame); n++) { }
+                byte[] jpeg = null;
+                if (!frame.empty()) {
+                    MatOfByte buf = new MatOfByte();
+                    Imgcodecs.imencode(".jpg", frame, buf);
+                    jpeg = buf.toArray();
+                    buf.release();
+                }
+                System.out.printf("Kamera gefunden! Index: %d | Auflösung: %.0fx%.0f | Backend: %s%s%n", i,
+                        cap.get(Videoio.CAP_PROP_FRAME_WIDTH), cap.get(Videoio.CAP_PROP_FRAME_HEIGHT), cap.getBackendName(),
+                        jpeg == null ? " | kein Bild" : "");
+                frame.release();
+                cap.release(); // sofort wieder freigeben
+                if (jpeg != null || !found.containsKey(i)) found.put(i, jpeg);
+                if (jpeg != null) break; // Bild da: andere Schnittstellen nicht mehr probieren
             }
-            frame.release();
-            cap.release(); // sofort wieder freigeben
-            found.put(i, jpeg);
         }
         return found;
     }
 
-    // gleiche Schnittstelle wie die Erkennung (unter Windows DirectShow)
-    static VideoCapture open(int index) {
-        return new VideoCapture(index, ArrowDetection.WINDOWS ? Videoio.CAP_DSHOW : Videoio.CAP_ANY);
+    // wie die Erkennung: unter Windows DirectShow und Media Foundation probieren
+    static int[] apis() {
+        return ArrowDetection.WINDOWS ? new int[] {Videoio.CAP_DSHOW, Videoio.CAP_MSMF} : new int[] {Videoio.CAP_ANY};
     }
 }
