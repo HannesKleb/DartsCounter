@@ -226,8 +226,38 @@ async function saveFinishedGame(game) {
 }
 
 // Neues Spiel anlegen und zur Spielseite wechseln
-async function startNewGame(mode, options, players) {
+// Optionen eines Modus aus dem Formular mode-<MODUS> lesen bzw. hineinschreiben (Hauptseite, Turnier)
+function readOptions(mode) {
+    const form = document.getElementById(`mode-${mode}`);
+    const options = { ...MODES[mode].defaults };
+    for (const el of form.elements) {
+        if (!el.name) continue;
+        if (el.type === "checkbox") options[el.name] = el.checked;
+        else if (el.type === "number") {
+            const value = parseInt(el.value, 10);
+            const min = parseInt(el.min, 10);
+            const max = parseInt(el.max, 10);
+            options[el.name] = Number.isNaN(value) ? options[el.name] : Math.min(max, Math.max(min, value));
+        } else if (typeof options[el.name] === "number") options[el.name] = parseInt(el.value, 10);
+        else options[el.name] = el.value;
+    }
+    return options;
+}
+
+function writeOptions(mode, options) {
+    const form = document.getElementById(`mode-${mode}`);
+    if (!form) return;
+    for (const el of form.elements) {
+        if (!el.name || options[el.name] === undefined) continue;
+        if (el.type === "checkbox") el.checked = Boolean(options[el.name]);
+        else el.value = options[el.name];
+    }
+}
+
+// extra: z. B. { tournament: { id, matchId } } für ein Turnierspiel
+async function startNewGame(mode, options, players, extra = {}) {
     const game = {
+        ...extra,
         id: newId(),
         mode,
         options,

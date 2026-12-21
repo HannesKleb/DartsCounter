@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Darts Counter</title>
+    <link rel="stylesheet" href="../style.css">
+    <script src="../js/storage.js" defer></script>
+    <script src="../js/dartboard.js" defer></script>
+    <script src="../js/rules.js" defer></script>
+    <script src="../js/app.js" defer></script>
+    <script src="../js/accounts.js" defer></script>
+    <script src="../js/tournament.js" defer></script>
+    <script src="../js/tournamentPage.js" defer></script>
+</head>
+<body>
+    <div class="header">
+        <h1>Darts Counter</h1>
+        <div class="page">
+            <h2 id="page-title">Turniere</h2>
+        </div>
+    </div>
+    <div class="content">
+        <!-- Übersicht -->
+        <section id="t-list" hidden>
+            <div class="settings-row">
+                <button class="input-btn primary-btn" id="new-tournament">Neues Turnier</button>
+                <button class="input-btn" onclick="bar('index.html')">Einzelspiel</button>
+            </div>
+            <div id="t-list-items" class="list-panel"></div>
+        </section>
+
+        <!-- Anlegen -->
+        <section id="t-create" hidden>
+            <div class="t-step">
+                <h3 class="t-step-title"><span class="t-step-num">1</span>Name</h3>
+                <input type="text" id="t-name" maxlength="40" placeholder="z. B. Sommer-Cup" class="t-name">
+            </div>
+
+            <div class="t-step mode-selection" data-group="format">
+                <h3 class="t-step-title"><span class="t-step-num">2</span>Format</h3>
+                <div class="selection-btn">
+                    <button class="selection-button" data-target="format-ko" onclick="showMode('format-ko', 'format')">K.-o.-System<span class="mode-sub">Verlierer scheidet aus</span></button>
+                    <button class="selection-button" data-target="format-double" onclick="showMode('format-double', 'format')">Doppel-K.-o.<span class="mode-sub">raus erst nach 2 Niederlagen</span></button>
+                    <button class="selection-button" data-target="format-league" onclick="showMode('format-league', 'format')">Jeder gegen jeden<span class="mode-sub">Liga mit Tabelle</span></button>
+                    <button class="selection-button" data-target="format-groups" onclick="showMode('format-groups', 'format')">Gruppen + K.-o.<span class="mode-sub">erst Gruppen, dann Turnierbaum</span></button>
+                </div>
+                <div class="selection">
+                    <div class="selection-mode">
+                        <form id="format-ko" class="mode-options" data-panel data-format="ko" style="display:none;">
+                            <p class="mode-help">Turnierbaum: Wer verliert, ist raus. Bei ungerader Zahl bekommen die Ersten der Setzliste ein Freilos.</p>
+                            <label class="checkbox"><input type="checkbox" name="thirdPlace"> Spiel um Platz 3</label>
+                        </form>
+                        <form id="format-double" class="mode-options" data-panel data-format="double" style="display:none;">
+                            <p class="mode-help">Wer in der Gewinnerrunde verliert, spielt in der Verliererrunde weiter. Erst die zweite Niederlage scheidet aus. Gewinnt im Finale der Sieger der Verliererrunde, gibt es ein Entscheidungsspiel.</p>
+                        </form>
+                        <form id="format-league" class="mode-options" data-panel data-format="league" style="display:none;">
+                            <p class="mode-help">Alle spielen gegen alle. Sieg 2 Punkte, Unentschieden 1 Punkt. Bei Gleichstand zählt die Leg-Differenz.</p>
+                            <label class="checkbox"><input type="checkbox" name="twoLegs"> Hin- und Rückrunde</label>
+                        </form>
+                        <form id="format-groups" class="mode-options" data-panel data-format="groups" style="display:none;">
+                            <p class="mode-help">Erst jeder gegen jeden in Gruppen, die Besten jeder Gruppe spielen im K.-o. weiter. Gruppensieger treffen zuerst auf Zweite anderer Gruppen.</p>
+                            <label>Gruppen
+                                <select name="groupCount">
+                                    <option value="2" selected>2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="6">6</option>
+                                    <option value="8">8</option>
+                                </select>
+                            </label>
+                            <label>Weiter pro Gruppe
+                                <select name="advance">
+                                    <option value="1">1</option>
+                                    <option value="2" selected>2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                </select>
+                            </label>
+                            <label class="checkbox"><input type="checkbox" name="twoLegs"> Hin- und Rückrunde</label>
+                            <label class="checkbox"><input type="checkbox" name="thirdPlace"> Spiel um Platz 3</label>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <div class="t-step mode-selection" data-group="mode">
+                <h3 class="t-step-title"><span class="t-step-num">3</span>Spielmodus</h3>
+            <div class="selection-btn">
+                <button class="selection-button" id="X01-btn" data-target="mode-X01" onclick="showMode('mode-X01', 'mode')">X01<span class="mode-sub">auf 0 spielen</span></button>
+                <button class="selection-button" id="cricket-btn" data-target="mode-CRICKET" onclick="showMode('mode-CRICKET', 'mode')">Cricket<span class="mode-sub">15–20 + Bull</span></button>
+                <button class="selection-button" id="around-the-clock-btn" data-target="mode-ATC" onclick="showMode('mode-ATC', 'mode')">Around the Clock<span class="mode-sub">1 bis 20</span></button>
+                <button class="selection-button" id="g121-btn" data-target="mode-G121" onclick="showMode('mode-G121', 'mode')">121<span class="mode-sub">Checkout-Training</span></button>
+                <button class="selection-button" id="freies-spiel-btn" data-target="mode-FREE" onclick="showMode('mode-FREE', 'mode')">Freies Spiel<span class="mode-sub">Punkte sammeln</span></button>
+            </div>
+            <div class="selection">
+                <div class="selection-mode">
+                    <form id="mode-X01" class="mode-options" data-panel data-mode="X01" style="display:none;">
+                        <p class="mode-help">Von der Startzahl auf genau 0 runterspielen.</p>
+                        <label>Startpunkte
+                            <select name="start">
+                                <option value="301">301</option>
+                                <option value="501" selected>501</option>
+                                <option value="701">701</option>
+                            </select>
+                        </label>
+                        <label>Start
+                            <select name="in">
+                                <option value="single" selected>Single-In</option>
+                                <option value="double">Double-In</option>
+                            </select>
+                        </label>
+                        <label>Ende
+                            <select name="out">
+                                <option value="single">Single-Out</option>
+                                <option value="double" selected>Double-Out</option>
+                                <option value="master">Master-Out (Double/Triple)</option>
+                            </select>
+                        </label>
+                        <label>Legs zum Sieg
+                            <input type="number" name="legs" min="1" max="11" value="1">
+                        </label>
+                    </form>
+                    <form id="mode-CRICKET" class="mode-options" data-panel data-mode="CRICKET" style="display:none;">
+                        <p class="mode-help">15 bis 20 und Bull je 3x treffen. Weitere Treffer geben Punkte, solange ein Gegner noch offen hat.</p>
+                        <label>Variante
+                            <select name="variant">
+                                <option value="standard" selected>Standard (Punkte für mich)</option>
+                                <option value="cutthroat">Cut Throat (Punkte für Gegner, wenig gewinnt)</option>
+                            </select>
+                        </label>
+                        <label>Max. Runden (0 = unbegrenzt)
+                            <input type="number" name="rounds" min="0" max="99" value="20">
+                        </label>
+                        <label>Legs zum Sieg
+                            <input type="number" name="legs" min="1" max="11" value="1">
+                        </label>
+                    </form>
+                    <form id="mode-ATC" class="mode-options" data-panel data-mode="ATC" style="display:none;">
+                        <p class="mode-help">Der Reihe nach 1 bis 20 treffen. Wer zuerst durch ist, gewinnt.</p>
+                        <label class="checkbox"><input type="checkbox" name="bull" checked> Bull am Ende</label>
+                        <label class="checkbox"><input type="checkbox" name="multiSkip"> Double/Triple springen 2/3 Zahlen weiter</label>
+                        <label>Legs zum Sieg
+                            <input type="number" name="legs" min="1" max="11" value="1">
+                        </label>
+                    </form>
+                    <form id="mode-G121" class="mode-options" data-panel data-mode="G121" style="display:none;">
+                        <p class="mode-help">Checkout-Training: das Ziel in 9 Darts mit Double-Out auschecken. Wer es schafft, spielt danach Ziel +1.</p>
+                        <label>Startziel
+                            <input type="number" name="start" min="2" max="170" value="121">
+                        </label>
+                        <label>Versuche
+                            <input type="number" name="attempts" min="1" max="50" value="10">
+                        </label>
+                        <label>Bei Fehlschlag
+                            <select name="onFail">
+                                <option value="stay" selected>Ziel bleibt gleich</option>
+                                <option value="down">Ziel -1</option>
+                            </select>
+                        </label>
+                    </form>
+                    <form id="mode-FREE" class="mode-options" data-panel data-mode="FREE" style="display:none;">
+                        <p class="mode-help">Punkte sammeln. Nach der letzten Runde gewinnt, wer am meisten hat.</p>
+                        <label>Runden
+                            <input type="number" name="rounds" min="1" max="99" value="10">
+                        </label>
+                    </form>
+                </div>
+            </div>
+            </div>
+
+            <div class="t-step player-selection">
+                <h3 class="t-step-title"><span class="t-step-num">4</span>Spieler</h3>
+                <div class="player-input">
+                    <label for="player-input">Name:</label>
+                    <input type="text" id="player-input" list="known-players" placeholder="max. 16 Zeichen" maxlength="16">
+                    <datalist id="known-players"></datalist>
+                    <button class="input-btn" id="add-player">Spieler hinzufügen</button>
+                    <select id="bot-level">
+                        <option value="easy">Bot: Leicht</option>
+                        <option value="medium" selected>Bot: Mittel</option>
+                        <option value="hard">Bot: Schwer</option>
+                    </select>
+                    <button class="input-btn" id="add-bot">Bot hinzufügen</button>
+                </div>
+                <label class="checkbox t-shuffle"><input type="checkbox" id="t-shuffle" checked> Reihenfolge auslosen (sonst gilt die Liste als Setzliste)</label>
+                <div class="player-list" id="t-players"></div>
+            </div>
+
+            <p class="t-summary" id="t-summary" role="status"></p>
+            <div class="start">
+                <button id="t-start">Turnier starten</button>
+            </div>
+            <button class="link-btn" onclick="bar('tournament.html')">Abbrechen</button>
+        </section>
+
+        <!-- Turnier -->
+        <section id="t-view" hidden></section>
+    </div>
+    <nav class="bar" aria-label="Hauptmenü">
+        <button class="bar-btn-active" id="main" aria-current="page" onclick="bar('index.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg><span>Spielen</span></button>
+        <button class="bar-btn" id="player" onclick="bar('player.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg><span>Spieler</span></button>
+        <button class="bar-btn" id="stats" onclick="bar('stats.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Statistik</span></button>
+        <button class="bar-btn" id="allGames" onclick="bar('allGames.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Verlauf</span></button>
+        <button class="bar-btn" id="settings" onclick="bar('settings.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Mehr</span></button>
+    </nav>
+</body>
+</html>

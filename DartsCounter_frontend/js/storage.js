@@ -120,6 +120,7 @@ const PENDING_KEY = "store.pending";
 const REPLACE_KEY = "store.replace";
 const MERGE_KEYS = {
     games: (item) => item?.id,
+    tournaments: (item) => item?.id,
     players: (item) => String(item?.name ?? "").toLowerCase()
 };
 
@@ -201,6 +202,7 @@ function mergeValues(key, local, server) {
         const existing = byId.get(id);
         if (!existing) byId.set(id, item);
         else if (key === "games") byId.set(id, newerGame(item, existing));
+        else if (key === "tournaments") byId.set(id, (item.updatedAt ?? "") >= (existing.updatedAt ?? "") ? item : existing);
         else byId.set(id, item); // Spieler: lokaler Eintrag (gleicher Name)
     }
     return [...byId.values()];
