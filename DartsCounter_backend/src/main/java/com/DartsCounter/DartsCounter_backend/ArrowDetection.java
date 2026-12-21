@@ -159,7 +159,16 @@ public class ArrowDetection {
      * Öffnet eine Kamera und prüft, ob sie wirklich Bilder liefert. Unter Windows klappt je nach Kamera und Treiber
      * mal DirectShow, mal Media Foundation, deshalb werden beide probiert.
      */
+    private final Object openLock = new Object();
+
     private VideoCapture openCamera(int camera, int index) {
+        // nacheinander öffnen: gleichzeitiges Öffnen mehrerer USB-Kameras scheitert unter Windows oft
+        synchronized (openLock) {
+            return openCameraNow(camera, index);
+        }
+    }
+
+    private VideoCapture openCameraNow(int camera, int index) {
         int[] apis = WINDOWS ? new int[] {Videoio.CAP_DSHOW, Videoio.CAP_MSMF, Videoio.CAP_ANY} : new int[] {Videoio.CAP_ANY};
         Mat probe = new Mat();
         try {
