@@ -74,6 +74,20 @@ public class ArrowDetection {
         running.set(false);
     }
 
+    /** Stoppt und wartet (höchstens 3 s), bis alle Kameras freigegeben sind. */
+    public void stopAndWait() {
+        stop();
+        long until = System.nanoTime() + 3_000_000_000L;
+        while (activeCameras.get() > 0 && System.nanoTime() < until) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
     public boolean isRunning() {
         return running.get();
     }

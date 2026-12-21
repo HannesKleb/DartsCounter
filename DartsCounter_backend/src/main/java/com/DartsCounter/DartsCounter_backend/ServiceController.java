@@ -1,5 +1,6 @@
 package com.DartsCounter.DartsCounter_backend;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -147,6 +148,35 @@ public class ServiceController {
                   catch (e) { document.getElementById('s').textContent = 'Backend nicht erreichbar'; }
                 }, 1000);
                 </script></body></html>
+                """.formatted(imgs);
+    }
+
+    // alle angeschlossenen Kameras mit Nummer und Bild, um dartscounter.cameras richtig einzutragen
+    @GetMapping(value = "/debug/scan", produces = MediaType.TEXT_HTML_VALUE)
+    public String scanPage() {
+        arrowDetection.stopAndWait(); // laufende Kameras sind sonst belegt
+        StringBuilder imgs = new StringBuilder();
+        cameraScanner.snapshots(10).forEach((index, jpeg) -> {
+            imgs.append("<figure>");
+            if (jpeg != null) {
+                imgs.append("<img src=\"data:image/jpeg;base64,").append(Base64.getEncoder().encodeToString(jpeg)).append("\">");
+            } else {
+                imgs.append("<div class=\"none\">kein Bild</div>");
+            }
+            imgs.append("<figcaption>Nummer ").append(index).append("</figcaption></figure>");
+        });
+        if (imgs.isEmpty()) imgs.append("<p>Keine Kamera gefunden.</p>");
+        return """
+                <!doctype html><html lang="de"><head><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Kamera-Suche</title>
+                <style>body{font-family:sans-serif;background:#111;color:#eee;margin:16px}
+                figure{display:inline-block;margin:0 12px 12px 0}img,.none{width:min(320px,100%%);background:#333;display:block}
+                .none{height:180px;line-height:180px;text-align:center}figcaption{font-size:1.4em}</style></head><body>
+                <h1>Kamera-Suche</h1>
+                <p>Die drei Nummern der Kameras über der Scheibe gehören in dartscounter.cameras, im Uhrzeigersinn,
+                z. B. <code>--dartscounter.cameras=1,2,3</code>. Die laufende Erkennung wurde dafür gestoppt.</p>
+                %s</body></html>
                 """.formatted(imgs);
     }
 
