@@ -19,7 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class DataStore {
     // nur diese Schlüssel sind erlaubt, damit niemand beliebige Dateien schreibt
-    public static final Set<String> KEYS = Set.of("players", "settings", "games", "currentGame");
+    public static final Set<String> KEYS = Set.of("players", "settings", "games", "currentGame", "tournaments");
 
     private final Path dataDir;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();

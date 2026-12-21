@@ -28,13 +28,16 @@ async function initGamePage() {
     }
 
     document.getElementById("game-title").textContent = MODES[game.mode].label;
-    document.getElementById("game-options").textContent = describeOptions(game.mode, game.options);
+    document.getElementById("game-options").textContent = game.tournament
+        ? `${game.tournament.name} · ${game.tournament.label}`
+        : describeOptions(game.mode, game.options);
 
     initKeyboard();
     initBoard();
     showMode(settings.inputMode === "board" ? "score-board-id" : "score-button-id", "board");
 
     render();
+    initDetection();
 }
 
 function showNoGame() {
@@ -438,6 +441,7 @@ function renderResult() {
     }
 
     const title = state.winner === null ? "Unentschieden!" : `${game.players[state.winner].name} gewinnt!`;
+    const koDraw = game.tournament && state.winner === null && !game.tournament.drawAllowed;
     overlay.replaceChildren(
         h("div", { class: "result-box" },
             h("h2", { text: title }),
@@ -445,10 +449,15 @@ function renderResult() {
                 game.players.map((player, p) => h("div", { class: "result-item" },
                     h("strong", { text: player.name }),
                     h("span", { text: gameStatsLine(game.mode, playerGameStats(state, p)) })))),
+            koDraw ? h("p", { class: "hint", text: "Im K.-o. braucht es einen Sieger. Das Spiel wird gespeichert und neu gestartet." }) : null,
             h("div", { class: "result-buttons" },
                 h("button", { text: "Rückgängig", onclick: undo }),
-                h("button", { text: "Revanche", onclick: () => finishGame(true) }),
-                h("button", { class: "primary-btn", text: "Speichern & beenden", onclick: () => finishGame(false) })))
+                game.tournament
+                    ? h("button", { class: "primary-btn", text: koDraw ? "Nochmal spielen" : "Speichern & zum Turnier", onclick: () => finishGame(false) })
+                    : [
+                        h("button", { text: "Revanche", onclick: () => finishGame(true) }),
+                        h("button", { class: "primary-btn", text: "Speichern & beenden", onclick: () => finishGame(false) })
+                    ]))
     );
     overlay.hidden = false;
 }
@@ -462,6 +471,10 @@ async function finishGame(rematch) {
     await saveFinishedGame(game);
     await Store.remove("currentGame");
 
+    if (game.tournament) {
+        await finishTournamentGame();
+        return;
+    }
     if (rematch) {
         // gleiche Spieler, Startreihenfolge eins weiter
         const players = [...game.players.slice(1), game.players[0]];
@@ -471,17 +484,37 @@ async function finishGame(rematch) {
     }
 }
 
+// Ergebnis ins Turnier eintragen; Unentschieden im K.-o.: dasselbe Spiel nochmal
+async function finishTournamentGame() {
+    const { id, matchId } = game.tournament;
+    const tournament = (await loadTournaments()).find((t) => t.id === id);
+    if (tournament && recordTournamentResult(tournament, matchId, game) === "draw") {
+        await startNewGame(game.mode, game.options, game.players, { tournament: game.tournament });
+        return;
+    }
+    if (tournament) await saveTournament(tournament);
+    bar(tournamentUrl());
+}
+
+function homeUrl() {
+    return game?.tournament ? tournamentUrl() : "../mainPages/index.html";
+}
+
+function tournamentUrl() {
+    return `../mainPages/tournament.html?id=${encodeURIComponent(game.tournament.id)}`;
+}
+
 async function abortGame() {
     if (!confirm("Spiel wirklich abbrechen? Es wird nicht gespeichert.")) return;
     clearTimeout(botTimer);
     await saveQueue;
     await Store.remove("currentGame");
-    bar("../mainPages/index.html");
+    bar(homeUrl());
 }
 
 function backBtn() {
     // Spiel bleibt gespeichert und kann auf der Hauptseite fortgesetzt werden
-    bar("../mainPages/index.html");
+    bar(homeUrl());
 }
 
 /********* Bots *********/

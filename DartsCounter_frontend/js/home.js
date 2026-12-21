@@ -28,6 +28,28 @@ async function initHome() {
     knownPlayers = await loadKnownPlayers();
     renderKnownPlayers();
     renderRunningGame();
+    renderTournamentEntry();
+}
+
+/********* Turniere *********/
+
+async function renderTournamentEntry() {
+    const box = document.getElementById("tournament-entry");
+    const running = (await loadTournaments())
+        .filter((t) => !t.finishedAt)
+        .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))[0];
+    box.replaceChildren(
+        h("div", {},
+            h("strong", { text: running ? `Turnier läuft: ${running.name}` : "Turnier" }),
+            h("div", {
+                class: "hint",
+                text: running ? `${TOURNAMENT_FORMATS[running.format].label} · ${MODES[running.mode].label}` : "K.-o., Doppel-K.-o., Liga oder Gruppen mit Turnierbaum"
+            })),
+        h("div", { class: "running-game-buttons" },
+            running
+                ? h("button", { class: "primary-btn", text: "Weiter", onclick: () => bar(`tournament.html?id=${encodeURIComponent(running.id)}`) })
+                : null,
+            h("button", { text: running ? "Alle Turniere" : "Turnier planen", onclick: () => bar(running ? "tournament.html" : "tournament.html?new") })));
 }
 
 /********* Laufendes Spiel *********/
@@ -65,33 +87,6 @@ async function renderRunningGame() {
 function selectedMode() {
     const active = document.querySelector(".mode-selection button.active");
     return active ? active.dataset.target.replace("mode-", "") : null;
-}
-
-function readOptions(mode) {
-    const form = document.getElementById(`mode-${mode}`);
-    const options = { ...MODES[mode].defaults };
-    for (const el of form.elements) {
-        if (!el.name) continue;
-        if (el.type === "checkbox") options[el.name] = el.checked;
-        else if (el.type === "number") {
-            const value = parseInt(el.value, 10);
-            const min = parseInt(el.min, 10);
-            const max = parseInt(el.max, 10);
-            options[el.name] = Number.isNaN(value) ? options[el.name] : Math.min(max, Math.max(min, value));
-        } else if (typeof options[el.name] === "number") options[el.name] = parseInt(el.value, 10);
-        else options[el.name] = el.value;
-    }
-    return options;
-}
-
-function writeOptions(mode, options) {
-    const form = document.getElementById(`mode-${mode}`);
-    if (!form) return;
-    for (const el of form.elements) {
-        if (!el.name || options[el.name] === undefined) continue;
-        if (el.type === "checkbox") el.checked = Boolean(options[el.name]);
-        else el.value = options[el.name];
-    }
 }
 
 // letzte Auswahl merken (nur in diesem Browser)

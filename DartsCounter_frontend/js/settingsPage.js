@@ -16,7 +16,8 @@ document.addEventListener("DOMContentLoaded", () => runPage(async () => {
     document.getElementById("input-mode").value = currentSettings.inputMode;
     document.getElementById("bot-level").value = currentSettings.botLevel;
     document.getElementById("bot-delay").value = String(currentSettings.botDelayMs);
-    for (const id of ["input-mode", "bot-level", "bot-delay"]) {
+    document.getElementById("auto-detect").value = currentSettings.autoDetect ? "on" : "off";
+    for (const id of ["input-mode", "bot-level", "bot-delay", "auto-detect"]) {
         document.getElementById(id).addEventListener("change", saveSettings);
     }
 
@@ -92,7 +93,8 @@ async function saveSettings() {
         ...currentSettings,
         inputMode: document.getElementById("input-mode").value,
         botLevel: document.getElementById("bot-level").value,
-        botDelayMs: parseInt(document.getElementById("bot-delay").value, 10)
+        botDelayMs: parseInt(document.getElementById("bot-delay").value, 10),
+        autoDetect: document.getElementById("auto-detect").value === "on"
     };
     await Store.set("settings", currentSettings);
     document.getElementById("settings-status").textContent = Store.offline ? "Nur lokal gespeichert" : "Gespeichert";
