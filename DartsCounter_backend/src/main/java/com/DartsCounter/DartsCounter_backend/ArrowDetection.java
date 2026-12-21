@@ -176,7 +176,7 @@ public class ArrowDetection {
         diagnostics.put(camera, diag);
         try {
             run(camera, source, diag);
-        } catch (RuntimeException e) {
+        } catch (Exception e) { // OpenCV wirft bei abgestürztem Kameratreiber auch geprüfte Exceptions
             diag.state("Fehler: " + e.getMessage());
             System.out.println("Kamera " + (camera + 1) + ": Fehler " + e);
         } finally {
