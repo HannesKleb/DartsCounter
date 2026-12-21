@@ -37,6 +37,7 @@ async function initGamePage() {
     showMode(settings.inputMode === "board" ? "score-board-id" : "score-button-id", "board");
 
     render();
+    initDetection();
 }
 
 function showNoGame() {

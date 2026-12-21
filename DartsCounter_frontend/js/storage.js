@@ -473,7 +473,8 @@ function showOfflineBanner(show, reason = "offline") {
 const DEFAULT_SETTINGS = {
     inputMode: "keyboard",   // "keyboard" oder "board"
     botLevel: "medium",      // "easy", "medium", "hard"
-    botDelayMs: 700
+    botDelayMs: 700,
+    autoDetect: false        // Pfeilerkennung über die Kameras im Spiel
 };
 
 async function loadSettings() {
