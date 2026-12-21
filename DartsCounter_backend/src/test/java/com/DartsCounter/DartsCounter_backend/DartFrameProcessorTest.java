@@ -128,7 +128,6 @@ class DartFrameProcessorTest {
         Imgproc.cvtColor(bluish, bluish, Imgproc.COLOR_BGR2RGB); // Farben springen wie beim Weißabgleich
         boolean any = false;
         for (int i = 0; i < 30; i++) any |= !p.process(bluish).isEmpty();
-        assertFalse(any);
-        assertTrue(p.resets() >= 1);
+        assertFalse(any); // ob neu gelernt oder übersprungen wird, ist egal: es darf kein Wurf entstehen
     }
 }

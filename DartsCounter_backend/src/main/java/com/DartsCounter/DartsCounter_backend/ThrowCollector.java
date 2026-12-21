@@ -1,5 +1,9 @@
 package com.DartsCounter.DartsCounter_backend;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.Executors;
@@ -12,66 +16,114 @@ import org.springframework.stereotype.Service;
 import jakarta.annotation.PreDestroy;
 
 /**
- * Sammelt die Meldungen der Kamera-Threads zu einem Wurf: Alles, was innerhalb des Zeitfensters nach der
- * ersten Meldung kommt, gehört zum selben Pfeil. Meldet eine Kamera im selben Fenster einen zweiten Pfeil,
- * ist der erste Wurf sofort abgeschlossen. Danach geht der Wurf an die Kalibrierung (wenn sie läuft)
- * oder wird trianguliert und als Treffer gespeichert.
+ * Sammelt die Meldungen der Kamera-Threads zu Würfen. Mehrere Würfe dürfen gleichzeitig offen sein, damit schnell
+ * hintereinander geworfene Pfeile nicht vermischt werden:
+ * - Jede Kamera sieht die Pfeile in derselben Reihenfolge. Eine Meldung gehört deshalb zum ältesten offenen Wurf,
+ *   dem diese Kamera noch fehlt.
+ * - Ist die Kalibrierung fertig, wird zusätzlich geprüft, ob die Sichtlinie zum Wurf passt (hat eine Kamera einen
+ *   Pfeil verpasst, landet ihr nächster Pfeil so nicht im falschen Wurf).
+ * - Ein Wurf ist fertig, sobald alle Kameras ihn gemeldet haben, spätestens nach dem Zeitfenster.
+ * Danach geht er an die Kalibrierung (wenn sie läuft) oder wird trianguliert und als Treffer gespeichert.
  */
 @Service
 public class ThrowCollector {
 
     public record Hit(long id, String field, int score, double x, double y, boolean calibrated, long timestamp) {}
 
+    static final double MATCH_MM = 20;  // so weit darf eine Sichtlinie am bisher berechneten Punkt vorbeigehen
+    private static final int MAX_HITS = 50;
+
+    private static final class Group {
+        final long id;
+        final Map<Integer, Double> pixels = new TreeMap<>();
+
+        Group(long id) {
+            this.id = id;
+        }
+    }
+
     private final CalibrationService calibration;
     private final long windowMs;
+    private final int cameraCount;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "throw-collector");
         t.setDaemon(true);
         return t;
     });
 
-    private Map<Integer, Double> group;   // aktueller Wurf, Kamera -> Pixelspalte
-    private long generation;              // damit ein alter Zeitgeber keinen neuen Wurf zu früh abschließt
+    private final List<Group> open = new ArrayList<>(); // älteste zuerst
+    private long nextGroupId = 1;
     private long nextId = 1;
-    private volatile Hit lastHit;
+    private final Deque<Hit> hits = new ArrayDeque<>();  // neueste zuerst
 
-    public ThrowCollector(CalibrationService calibration, @Value("${dartscounter.detection.window-ms:1200}") long windowMs) {
+    public ThrowCollector(CalibrationService calibration,
+                          @Value("${dartscounter.detection.window-ms:1200}") long windowMs,
+                          @Value("${dartscounter.cameras}") String[] cameras) {
         this.calibration = calibration;
         this.windowMs = windowMs;
+        this.cameraCount = cameras.length;
     }
 
     // von jedem Kamera-Thread aufgerufen
     public void report(int camera, double pixelX) {
-        Map<Integer, Double> finished = null;
+        Group complete = null;
         synchronized (this) {
-            if (group != null && group.containsKey(camera)) {
-                // dieselbe Kamera sieht schon den nächsten Pfeil: alten Wurf abschließen
-                finished = group;
-                group = null;
+            Group target = null;
+            for (Group g : open) {
+                if (!g.pixels.containsKey(camera) && fits(g, camera, pixelX)) {
+                    target = g;
+                    break;
+                }
             }
-            if (group == null) {
-                group = new TreeMap<>();
-                long gen = ++generation;
-                timer.schedule(() -> flush(gen), windowMs, TimeUnit.MILLISECONDS);
+            if (target == null) {
+                target = new Group(nextGroupId++);
+                open.add(target);
+                long id = target.id;
+                timer.schedule(() -> flush(id), windowMs, TimeUnit.MILLISECONDS);
             }
-            group.put(camera, pixelX);
+            target.pixels.put(camera, pixelX);
+            if (target.pixels.size() >= cameraCount) { // alle Kameras da: nicht auf das Zeitfenster warten
+                open.remove(target);
+                complete = target;
+            }
         }
-        if (finished != null) finish(finished);
+        if (complete != null) finish(complete.pixels);
     }
 
-    /** Wurf sofort abschließen (sonst nach Ablauf des Zeitfensters automatisch). */
+    // passt die Sichtlinie dieser Kamera zu dem, was die anderen Kameras für diesen Wurf gemeldet haben?
+    private boolean fits(Group g, int camera, double pixelX) {
+        if (g.pixels.size() < 2 || !calibration.isCalibrated()) return true; // nicht prüfbar: Reihenfolge entscheidet
+        Map<Integer, CameraModel> models = calibration.models();
+        CameraModel model = models.get(camera);
+        Triangulator.Point p = Triangulator.locate(g.pixels, models);
+        if (model == null || p == null) return true;
+        double[] line = model.lineFor(pixelX); // normiert: A·x + B·y + C = Abstand in mm
+        return Math.abs(line[0] * p.x() + line[1] * p.y() + line[2]) <= MATCH_MM;
+    }
+
+    /** Alle offenen Würfe sofort abschließen (sonst nach Ablauf des Zeitfensters automatisch). */
     public void flush() {
-        flush(-1);
+        List<Group> all;
+        synchronized (this) {
+            all = new ArrayList<>(open);
+            open.clear();
+        }
+        for (Group g : all) finish(g.pixels);
     }
 
-    private void flush(long gen) {
-        Map<Integer, Double> pixels;
+    private void flush(long groupId) {
+        Group done = null;
         synchronized (this) {
-            if (group == null || (gen >= 0 && gen != generation)) return;
-            pixels = group;
-            group = null;
+            for (Group g : open) {
+                if (g.id == groupId) {
+                    done = g;
+                    break;
+                }
+            }
+            if (done == null) return; // schon fertig
+            open.remove(done);
         }
-        finish(pixels);
+        finish(done.pixels);
     }
 
     private void finish(Map<Integer, Double> pixels) {
@@ -81,14 +133,25 @@ public class ThrowCollector {
         if (p == null) return; // nur eine Kamera hat etwas gesehen
         String field = BoardGeometry.fieldFromXY(p.x(), p.y());
         synchronized (this) {
-            lastHit = new Hit(nextId++, field, BoardGeometry.fieldValue(field),
+            hits.addFirst(new Hit(nextId++, field, BoardGeometry.fieldValue(field),
                     Math.round(p.x() * 10) / 10.0, Math.round(p.y() * 10) / 10.0,
-                    calibration.isCalibrated(), System.currentTimeMillis());
+                    calibration.isCalibrated(), System.currentTimeMillis()));
+            while (hits.size() > MAX_HITS) hits.removeLast();
         }
     }
 
-    public Hit lastHit() {
-        return lastHit;
+    public synchronized Hit lastHit() {
+        return hits.peekFirst();
+    }
+
+    /** Treffer mit id größer als afterId, älteste zuerst (so geht bei schnellen Würfen keiner verloren). */
+    public synchronized List<Hit> hitsAfter(long afterId) {
+        List<Hit> list = new ArrayList<>();
+        for (Hit h : hits) {
+            if (h.id() <= afterId) break;
+            list.addFirst(h);
+        }
+        return list;
     }
 
     @PreDestroy

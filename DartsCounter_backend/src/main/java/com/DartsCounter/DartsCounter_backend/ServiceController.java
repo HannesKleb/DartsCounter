@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 // Kameras, Treffer und Kalibrierung. Von außen nur für Admins (AccessGuard), im Heimnetz frei.
@@ -59,6 +60,12 @@ public class ServiceController {
     public ResponseEntity<ThrowCollector.Hit> lastHit() {
         ThrowCollector.Hit hit = collector.lastHit();
         return hit == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(hit);
+    }
+
+    // alle Treffer nach der id (älteste zuerst); bei schnellen Würfen hintereinander geht so keiner verloren
+    @GetMapping("/hits")
+    public List<ThrowCollector.Hit> hits(@RequestParam(name = "after", defaultValue = "0") long after) {
+        return collector.hitsAfter(after);
     }
 
     /********* Kalibrierung *********/
