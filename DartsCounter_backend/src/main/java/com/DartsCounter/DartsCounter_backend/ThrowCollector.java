@@ -127,11 +127,20 @@ public class ThrowCollector {
     }
 
     private void finish(Map<Integer, Double> pixels) {
-        if (calibration.offerThrow(pixels)) return;
+        String time = java.time.LocalTime.now().format(ArrowDetection.CLOCK);
+        String cams = pixels.keySet().stream().map(c -> String.valueOf(c + 1)).collect(java.util.stream.Collectors.joining(","));
+        if (calibration.offerThrow(pixels)) {
+            System.out.println(time + " Kalibrierwurf von Kamera " + cams);
+            return;
+        }
 
         Triangulator.Point p = Triangulator.locate(pixels, calibration.models());
-        if (p == null) return; // nur eine Kamera hat etwas gesehen
+        if (p == null) { // nur eine Kamera hat etwas gesehen
+            System.out.println(time + " verworfen: nur Kamera " + cams);
+            return;
+        }
         String field = BoardGeometry.fieldFromXY(p.x(), p.y());
+        System.out.printf("%s Treffer %s (x=%.0f mm, y=%.0f mm) von Kamera %s%n", time, field, p.x(), p.y(), cams);
         synchronized (this) {
             hits.addFirst(new Hit(nextId++, field, BoardGeometry.fieldValue(field),
                     Math.round(p.x() * 10) / 10.0, Math.round(p.y() * 10) / 10.0,

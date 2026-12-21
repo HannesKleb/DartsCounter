@@ -38,6 +38,8 @@ public class ArrowDetection {
     private final String[] startControls;
     private final String[] lockControls;
     private final boolean saveFrames;
+    private final boolean record;
+    private final String dataDir;
 
     public ArrowDetection(ThrowCollector collector,
                           @Value("${dartscounter.camera.width-px}") int widthPx,
@@ -50,7 +52,9 @@ public class ArrowDetection {
                           @Value("${dartscounter.camera.fast-decode:true}") boolean fastDecodeEnabled,
                           @Value("${dartscounter.camera.controls-start:}") String[] startControls,
                           @Value("${dartscounter.camera.controls-lock:}") String[] lockControls,
-                          @Value("${dartscounter.debug.save-frames:false}") boolean saveFrames) {
+                          @Value("${dartscounter.debug.save-frames:false}") boolean saveFrames,
+                          @Value("${dartscounter.debug.record:false}") boolean record,
+                          @Value("${dartscounter.data-dir:${user.home}/dartscounter-data}") String dataDir) {
         this.collector = collector;
         this.widthPx = widthPx;
         this.heightPx = heightPx;
@@ -63,6 +67,29 @@ public class ArrowDetection {
         this.startControls = startControls;
         this.lockControls = lockControls;
         this.saveFrames = saveFrames;
+        this.record = record;
+        this.dataDir = dataDir;
+    }
+
+    static final java.time.format.DateTimeFormatter CLOCK = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
+
+    // Aufnahme zum Nachstellen von Problemen: genau die ausgewerteten Bilder als Video im Datenordner
+    private VideoWriter openRecording(int camera, Mat frame) {
+        File dir = new File(dataDir, "aufnahmen");
+        dir.mkdirs();
+        String name = "kamera" + (camera + 1) + "_"
+                + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".avi";
+        File file = new File(dir, name);
+        VideoWriter writer = new VideoWriter(file.getPath(), VideoWriter.fourcc('M', 'J', 'P', 'G'), fps,
+                new org.opencv.core.Size(frame.cols(), frame.rows()));
+        if (writer.isOpened()) {
+            writer.set(Videoio.VIDEOWRITER_PROP_QUALITY, 80); // kleinere Dateien, reicht zum Auswerten
+            System.out.println("Kamera " + (camera + 1) + ": Aufnahme nach " + file.getAbsolutePath());
+            return writer;
+        }
+        System.out.println("Kamera " + (camera + 1) + ": Aufnahme konnte nicht gestartet werden");
+        writer.release();
+        return null;
     }
 
     /** @return true, wenn neu gestartet; false, wenn die Erkennung schon lief */
@@ -233,6 +260,7 @@ public class ArrowDetection {
         long fpsWindowStart = System.nanoTime();
         int fpsWindowFrames = 0;
         double measuredFps = 0;
+        VideoWriter recorder = null;
         double fileFps = live ? 0 : capture.get(Videoio.CAP_PROP_FPS);
         int fileStep = fileFps > fps ? (int) Math.round(fileFps / fps) : 1;
         try {
@@ -286,9 +314,15 @@ public class ArrowDetection {
                     setControls(camera, device, lockControls); // direkt an der Kamera, wirkt zuverlässiger
                 }
 
+                if (record && live) {
+                    if (recorder == null && frameCount == 0) recorder = openRecording(camera, frame);
+                    if (recorder != null) recorder.write(frame);
+                }
+
                 // Spalten immer in der vollen Kamera-Auflösung melden (die Kalibrierung rechnet damit)
                 double toFullPx = frame.cols() < widthPx ? (double) widthPx / frame.cols() : 1;
                 for (double x : processor.process(frame)) {
+                    System.out.printf("%s Kamera %d: Pfeil bei x=%.0f%n", java.time.LocalTime.now().format(CLOCK), camera + 1, x * toFullPx);
                     collector.report(camera, x * toFullPx);
                     diag.reported(x * toFullPx);
                 }
@@ -309,6 +343,7 @@ public class ArrowDetection {
                 frameCount++;
             }
         } finally {
+            if (recorder != null) recorder.release();
             capture.release();
             frame.release();
             raw.release();
