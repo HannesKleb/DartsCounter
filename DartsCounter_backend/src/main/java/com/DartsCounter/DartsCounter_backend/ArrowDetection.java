@@ -20,6 +20,9 @@ import org.springframework.stereotype.Service;
 // Liest die Kameras und gibt jedes Bild an einen DartFrameProcessor; neue Pfeile gehen an den ThrowCollector.
 @Service
 public class ArrowDetection {
+    // Windows: DirectShow öffnet mehrere USB-Kameras zuverlässiger als das Standard-Backend (Media Foundation)
+    static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase().startsWith("windows");
+
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicInteger activeCameras = new AtomicInteger();
     private final Map<Integer, CameraDiagnostics> diagnostics = new ConcurrentHashMap<>();
@@ -89,7 +92,7 @@ public class ArrowDetection {
      * unterschiedlich; unbekannte Namen werden übersprungen, deshalb dürfen mehrere Varianten in der Liste stehen.
      */
     static void setControls(int camera, String device, String[] controls) {
-        if (controls == null) return;
+        if (device == null || controls == null) return;
         StringBuilder ok = new StringBuilder();
         for (String control : controls) {
             String c = control.trim();
@@ -133,7 +136,9 @@ public class ArrowDetection {
     private void run(int camera, String source, CameraDiagnostics diag) {
         boolean live = source.matches("\\d+");
         diag.state("wird geöffnet");
-        VideoCapture capture = live ? new VideoCapture(Integer.parseInt(source)) : new VideoCapture(source);
+        VideoCapture capture = live
+                ? new VideoCapture(Integer.parseInt(source), WINDOWS ? Videoio.CAP_DSHOW : Videoio.CAP_ANY)
+                : new VideoCapture(source);
         if (!capture.isOpened()) {
             System.out.println("Kamera " + (camera + 1) + " nicht erreichbar: " + source);
             diag.state("nicht erreichbar");
@@ -147,9 +152,9 @@ public class ArrowDetection {
         capture.set(Videoio.CAP_PROP_FPS, fps); // weniger Bilder pro Sekunde entlasten den Pi
         // Schnell entpacken: die rohen JPEG-Daten holen und gleich in halber Größe entpacken (etwa doppelt so schnell),
         // wenn ohnehin auf halber Breite gerechnet wird. Liefert die Kamera keine Rohdaten, normal weiter.
-        boolean fastDecode = fastDecodeEnabled && live && processWidth * 2 <= widthPx
+        boolean fastDecode = fastDecodeEnabled && live && !WINDOWS && processWidth * 2 <= widthPx
                 && capture.set(Videoio.CAP_PROP_CONVERT_RGB, 0);
-        String device = live ? "/dev/video" + source : null;
+        String device = live && !WINDOWS ? "/dev/video" + source : null; // v4l2-ctl gibt es nur unter Linux
         if (device != null) setControls(camera, device, startControls); // z. B. 50-Hz-Netz gegen Flimmern
         System.out.println("Kamera " + (camera + 1) + ": " + capture.get(Videoio.CAP_PROP_FRAME_WIDTH) + "x"
                 + capture.get(Videoio.CAP_PROP_FRAME_HEIGHT) + (fastDecode ? ", schnelles Entpacken" : ""));
