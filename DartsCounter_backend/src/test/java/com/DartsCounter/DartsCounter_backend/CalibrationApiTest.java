@@ -130,6 +130,14 @@ class CalibrationApiTest {
                 .andExpect(jsonPath("$.field").value("T20"))
                 .andExpect(jsonPath("$.score").value(60))
                 .andExpect(jsonPath("$.calibrated").value(true));
+
+        // in „Erkennung testen“ korrigiert: wird als Kalibrierwurf übernommen
+        long hitId = json.readTree(mvc.perform(get("/services/lastHit")).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        JsonNode corrected = call("/services/calibration/correct", Map.of("hitId", hitId, "x", 0.0, "y", -103.0), 200);
+        assertEquals(12, corrected.get("samples").asInt());
+        assertTrue(corrected.get("errorMm").asDouble() < 3, "Fehler: " + corrected.get("errorMm"));
+        call("/services/calibration/correct", Map.of("hitId", 99999, "x", 0.0, "y", 0.0), 404);
+        call("/services/calibration/correct", Map.of("hitId", hitId, "x", 500.0, "y", 0.0), 400);
     }
 
     @Test

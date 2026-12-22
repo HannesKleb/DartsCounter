@@ -92,6 +92,19 @@ public class ServiceController {
         return calibration.addPoint(point.x(), point.y());
     }
 
+    // „Erkennung testen“: Treffer auf die echte Stelle geschoben -> als Kalibrierwurf übernehmen und neu berechnen
+    public record Correction(Long hitId, Double x, Double y) {}
+
+    @PostMapping("/calibration/correct")
+    public CalibrationService.Status correctHit(@RequestBody Correction correction) {
+        if (correction.hitId() == null || correction.x() == null || correction.y() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "hitId, x und y fehlen.");
+        }
+        Map<Integer, Double> pixels = collector.pixelsOf(correction.hitId());
+        if (pixels == null) throw new ApiException(HttpStatus.NOT_FOUND, "Dieser Treffer ist zu alt, bitte neu werfen.");
+        return calibration.correct(pixels, correction.x(), correction.y());
+    }
+
     @PostMapping("/calibration/skip")
     public CalibrationService.Status skipThrow() {
         return calibration.skip();

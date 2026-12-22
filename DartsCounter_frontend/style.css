@@ -2107,6 +2107,28 @@ button:active:not(:disabled) {
     stroke: #fff;
     stroke-width: 1.8;
 }
+.test-dot.moved {
+    opacity: 1;
+    fill: #f5a524;
+}
+.test-dot.fixed {
+    opacity: 1;
+    fill: #2fbf71;
+}
+.test-dot.selected {
+    stroke: #fff;
+    stroke-width: 2.2;
+}
+.test-dot-origin {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.2;
+}
+.test-fix-line {
+    stroke: #fff;
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+}
 .test-last {
     font-size: 1.4rem;
     margin: 8px 0 12px;

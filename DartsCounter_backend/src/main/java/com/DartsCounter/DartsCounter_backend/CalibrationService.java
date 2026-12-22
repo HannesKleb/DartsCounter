@@ -130,13 +130,41 @@ public class CalibrationService {
 
     public synchronized Status finish() {
         requireActive();
+        saved = fit(samples);
+        save(saved);
+        active = false;
+        samples.clear();
+        baseSamples = 0;
+        pending = null;
+        return status();
+    }
+
+    /**
+     * Korrektur aus „Erkennung testen“: der Treffer wurde an die echte Stelle geschoben.
+     * Wird als weiterer Kalibrierwurf gespeichert und die Kalibrierung neu berechnet.
+     */
+    public synchronized Status correct(Map<Integer, Double> pixels, double x, double y) {
+        if (active) throw new ApiException(HttpStatus.CONFLICT, "Es läuft gerade eine Kalibrierung.");
+        if (saved == null) throw new ApiException(HttpStatus.CONFLICT, "Erst einmal kalibrieren, dann lässt sich die Kalibrierung verbessern.");
+        if (!Double.isFinite(x) || !Double.isFinite(y) || Math.hypot(x, y) > MAX_BOARD_MM) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Die Position liegt nicht auf der Scheibe.");
+        }
+        List<ThrowSample> all = new ArrayList<>(saved.samples() == null ? List.of() : saved.samples());
+        all.add(new ThrowSample(x, y, new TreeMap<>(pixels)));
+        saved = fit(all);
+        save(saved);
+        return status();
+    }
+
+    // Kameramodelle aus den Würfen berechnen und mit den Würfen selbst prüfen
+    private Saved fit(List<ThrowSample> samples) {
         Map<Integer, CameraModel> models = new TreeMap<>();
         Map<Integer, Double> rms = new TreeMap<>();
         Map<Integer, Integer> discarded = new TreeMap<>();
         List<String> missing = new ArrayList<>();
 
         for (int cam = 0; cam < cameraCount; cam++) {
-            List<CameraModel.Sample> camSamples = samplesFor(cam);
+            List<CameraModel.Sample> camSamples = samplesFor(samples, cam);
             if (camSamples.size() < CameraModel.MIN_SAMPLES) {
                 missing.add("Kamera " + (cam + 1) + ": " + camSamples.size());
                 continue;
@@ -166,14 +194,8 @@ public class CalibrationService {
             max = Math.max(max, err);
             n++;
         }
-        saved = new Saved(Instant.now().toString(), n == 0 ? null : round(sum / n), n == 0 ? null : round(max),
+        return new Saved(Instant.now().toString(), n == 0 ? null : round(sum / n), n == 0 ? null : round(max),
                 models, rms, List.copyOf(samples), discarded);
-        save(saved);
-        active = false;
-        samples.clear();
-        baseSamples = 0;
-        pending = null;
-        return status();
     }
 
     /********* Abfragen *********/
@@ -238,8 +260,12 @@ public class CalibrationService {
     }
 
     private List<CameraModel.Sample> samplesFor(int cam) {
+        return samplesFor(samples, cam);
+    }
+
+    private static List<CameraModel.Sample> samplesFor(List<ThrowSample> from, int cam) {
         List<CameraModel.Sample> list = new ArrayList<>();
-        for (ThrowSample s : samples) {
+        for (ThrowSample s : from) {
             Double px = s.pixels().get(cam);
             if (px != null) list.add(new CameraModel.Sample(s.x(), s.y(), px));
         }

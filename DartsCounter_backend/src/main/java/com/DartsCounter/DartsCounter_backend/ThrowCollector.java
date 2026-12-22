@@ -1,5 +1,6 @@
 package com.DartsCounter.DartsCounter_backend;
 
+import java.util.HashMap;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -32,6 +33,7 @@ public class ThrowCollector {
 
     static final double MATCH_MM = 20;  // so weit darf eine Sichtlinie am bisher berechneten Punkt vorbeigehen
     private static final int MAX_HITS = 50;
+    private final Map<Long, Map<Integer, Double>> hitPixels = new HashMap<>(); // was die Kameras gesehen haben, für Korrekturen
 
     private static final class Group {
         final long id;
@@ -142,11 +144,17 @@ public class ThrowCollector {
         String field = BoardGeometry.fieldFromXY(p.x(), p.y());
         System.out.printf("%s Treffer %s (x=%.0f mm, y=%.0f mm) von Kamera %s%n", time, field, p.x(), p.y(), cams);
         synchronized (this) {
+            hitPixels.put(nextId, Map.copyOf(pixels));
             hits.addFirst(new Hit(nextId++, field, BoardGeometry.fieldValue(field),
                     Math.round(p.x() * 10) / 10.0, Math.round(p.y() * 10) / 10.0,
                     calibration.isCalibrated(), System.currentTimeMillis()));
-            while (hits.size() > MAX_HITS) hits.removeLast();
+            while (hits.size() > MAX_HITS) hitPixels.remove(hits.removeLast().id());
         }
+    }
+
+    /** Kamerapixel eines Treffers oder null, wenn er schon zu alt ist. */
+    public synchronized Map<Integer, Double> pixelsOf(long hitId) {
+        return hitPixels.get(hitId);
     }
 
     public synchronized Hit lastHit() {

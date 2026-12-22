@@ -26,6 +26,19 @@
             <div class="calib-board-wrap">
                 <div class="board calib-board" id="test-board"></div>
             </div>
+            <div class="calib-fine" id="test-fix" hidden>
+                <span class="hint" id="fix-text"></span>
+                <div class="calib-nudge">
+                    <button class="input-btn" data-fix-nudge="0,-1" aria-label="1 mm nach oben">Hoch</button>
+                    <button class="input-btn" data-fix-nudge="-1,0" aria-label="1 mm nach links">Links</button>
+                    <button class="input-btn" data-fix-nudge="1,0" aria-label="1 mm nach rechts">Rechts</button>
+                    <button class="input-btn" data-fix-nudge="0,1" aria-label="1 mm nach unten">Runter</button>
+                </div>
+                <div class="settings-row">
+                    <button class="input-btn primary-btn" id="fix-save">In Kalibrierung übernehmen</button>
+                    <button class="input-btn" id="fix-reset">Zurücksetzen</button>
+                </div>
+            </div>
             <p class="hint" id="test-cameras"></p>
             <div class="settings-row calib-actions">
                 <button class="input-btn primary-btn" id="test-start">Kameras starten</button>
