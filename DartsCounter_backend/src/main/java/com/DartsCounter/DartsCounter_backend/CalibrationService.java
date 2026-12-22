@@ -34,7 +34,7 @@ public class CalibrationService {
 
     public record Status(boolean active, boolean calibrated, String createdAt, Double errorMm, Double maxErrorMm,
                          int samples, int minSamples, int recommendedSamples, List<Integer> pendingCameras, List<CameraInfo> cameras,
-                         Triangulator.Point guess) {}
+                         Triangulator.Point guess, boolean improving, int baseSamples, List<Triangulator.Point> previousPoints) {}
 
     // Inhalt von calibration.json
     record Saved(String createdAt, Double errorMm, Double maxErrorMm,
@@ -51,6 +51,7 @@ public class CalibrationService {
     private final List<ThrowSample> samples = new ArrayList<>();
     private Map<Integer, Double> pending;                  // erkannter Wurf, wartet auf Klick
     private Triangulator.Point pendingGuess;               // geschätzte Position dieses Wurfs (Startpunkt für den Klick)
+    private int baseSamples;                               // beim Verbessern: übernommene Würfe der letzten Kalibrierung
 
     public CalibrationService(@Value("${dartscounter.data-dir:${user.home}/dartscounter-data}") String dataDir,
                               @Value("${dartscounter.cameras}") String[] cameras,
@@ -69,8 +70,15 @@ public class CalibrationService {
     /********* Ablauf *********/
 
     public synchronized Status start() {
+        return start(false);
+    }
+
+    /** improve: Würfe der letzten Kalibrierung behalten und neue dazunehmen, sonst komplett neu. */
+    public synchronized Status start(boolean improve) {
         active = true;
         samples.clear();
+        if (improve && saved != null && saved.samples() != null) samples.addAll(saved.samples());
+        baseSamples = samples.size();
         pending = null;
         return status();
     }
@@ -78,6 +86,7 @@ public class CalibrationService {
     public synchronized Status cancel() {
         active = false;
         samples.clear();
+        baseSamples = 0;
         pending = null;
         return status();
     }
@@ -115,7 +124,7 @@ public class CalibrationService {
 
     public synchronized Status undo() {
         requireActive();
-        if (!samples.isEmpty()) samples.remove(samples.size() - 1);
+        if (samples.size() > baseSamples) samples.remove(samples.size() - 1); // übernommene Würfe bleiben
         return status();
     }
 
@@ -162,6 +171,7 @@ public class CalibrationService {
         save(saved);
         active = false;
         samples.clear();
+        baseSamples = 0;
         pending = null;
         return status();
     }
@@ -185,7 +195,11 @@ public class CalibrationService {
                 saved != null ? saved.maxErrorMm() : null,
                 current.size(), CameraModel.MIN_SAMPLES, CameraModel.RECOMMENDED_SAMPLES,
                 pending == null ? null : List.copyOf(pending.keySet()), cams,
-                pending == null ? null : pendingGuess);
+                pending == null ? null : pendingGuess,
+                active && baseSamples > 0, active ? baseSamples : 0,
+                active && baseSamples > 0
+                        ? samples.subList(0, baseSamples).stream().map(p -> new Triangulator.Point(p.x(), p.y())).toList()
+                        : null);
     }
 
     /** Modelle für das Spiel: kalibriert, sonst die grobe Schätzung aus der Konfiguration. */

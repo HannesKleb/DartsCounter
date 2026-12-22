@@ -33,7 +33,8 @@ document.addEventListener("DOMContentLoaded", () => runPage(async () => {
     document.getElementById("calib-lens").replaceChildren(lensSvg, h("div", { class: "calib-lens-cross" }));
 
     initBoardInput();
-    document.getElementById("start-btn").addEventListener("click", startCalibration);
+    document.getElementById("start-btn").addEventListener("click", () => startCalibration(Boolean(status?.calibrated)));
+    document.getElementById("restart-btn").addEventListener("click", () => startCalibration(false));
     document.getElementById("confirm-btn").addEventListener("click", confirmPoint);
     document.getElementById("skip-btn").addEventListener("click", () => action("/calibration/skip", "Verworfen."));
     document.getElementById("undo-btn").addEventListener("click", undoPoint);
@@ -130,10 +131,14 @@ async function withBusy(task) {
     }
 }
 
-async function startCalibration() {
+// improve: Würfe der letzten Kalibrierung behalten und nur neue dazunehmen
+async function startCalibration(improve = false) {
+    if (!improve && status?.calibrated
+        && !confirm("Die bisherigen Kalibrierwürfe werden verworfen und du fängst bei 0 an. Fortfahren?")) return;
     await withBusy(async () => {
-        savePoints([]);
-        applyStatus(await api("/calibration/start", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS }));
+        const next = await api(`/calibration/start?mode=${improve ? "improve" : "new"}`, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS });
+        savePoints(next?.previousPoints ?? []);
+        applyStatus(next);
     });
 }
 
@@ -174,7 +179,7 @@ async function finishCalibration() {
 }
 
 async function cancelCalibration() {
-    if (!confirm("Kalibrierung abbrechen? Die bisherigen Würfe gehen verloren, die gespeicherte Kalibrierung bleibt.")) return;
+    if (!confirm("Kalibrierung abbrechen? Die Würfe dieser Runde gehen verloren, die gespeicherte Kalibrierung bleibt.")) return;
     await withBusy(async () => {
         marker = null;
         savePoints([]);
@@ -236,8 +241,12 @@ function renderIntro(current) {
     } else {
         state.replaceChildren(
             h("p", { text: `Kalibriert am ${formatDate(current.createdAt)}.` }),
-            h("p", { class: "hint", text: `Mittlerer Fehler ${mm(current.errorMm)}, größter Fehler ${mm(current.maxErrorMm)} (${rating(current.errorMm).label}).` }));
+            h("p", { class: "hint", text: `Mittlerer Fehler ${mm(current.errorMm)}, größter Fehler ${mm(current.maxErrorMm)} (${rating(current.errorMm).label}).` }),
+            h("p", { class: "hint", text: "Verbessern: die bisherigen Würfe bleiben, du wirfst nur ein paar dazu, am besten dort, wo die Erkennung danebenliegt. Komplett neu: nötig, wenn eine Kamera verschoben, getauscht oder anders eingesteckt wurde." }));
     }
+    const startBtn = document.getElementById("start-btn");
+    startBtn.textContent = current.calibrated ? "Kalibrierung verbessern" : "Kalibrierung starten";
+    document.getElementById("restart-btn").hidden = !current.calibrated;
     setButtonsDisabled(busy);
 }
 
@@ -259,8 +268,9 @@ function renderRun() {
             h("span", { text: " und warte, bis er erkannt wird." }));
     }
 
-    document.getElementById("calib-count").textContent =
-        `${status.samples} von ${status.recommendedSamples} Würfen (mindestens ${status.minSamples})`;
+    document.getElementById("calib-count").textContent = status.improving
+        ? `${status.samples - status.baseSamples} neue Würfe (zusammen mit den bisherigen ${status.samples})`
+        : `${status.samples} von ${status.recommendedSamples} Würfen (mindestens ${status.minSamples})`;
     document.getElementById("calib-cameras").replaceChildren(...(status.cameras ?? []).map((cam) =>
         h("span", {
             class: `calib-cam${pending?.includes(cam.camera) ? " seen" : ""}`,
@@ -280,9 +290,10 @@ function setButtonsDisabled(disabled) {
     const pending = Boolean(status?.pendingCameras);
     const set = (id, off) => { const el = document.getElementById(id); if (el) el.disabled = disabled || off; };
     set("start-btn", false);
+    set("restart-btn", false);
     set("confirm-btn", !marker || !pending);
     set("skip-btn", !pending);
-    set("undo-btn", !status || status.samples === 0);
+    set("undo-btn", !status || status.samples <= (status.baseSamples ?? 0));
     set("finish-btn", !status || status.samples < status.minSamples || pending);
     set("cancel-btn", false);
     document.querySelectorAll("[data-nudge]").forEach((btn) => { btn.disabled = disabled || !marker; });
@@ -392,7 +403,8 @@ function renderResult(result) {
             ? h("ul", { class: "calib-tips" }, verdict.tips.map((tip) => h("li", { text: tip })))
             : null,
         h("div", { class: "settings-row" },
-            h("button", { class: "input-btn", text: "Neu kalibrieren", onclick: startCalibration }),
+            h("button", { class: "input-btn", text: "Verbessern", onclick: () => startCalibration(true) }),
+            h("button", { class: "input-btn", text: "Komplett neu", onclick: () => startCalibration(false) }),
             h("button", { class: "input-btn", text: "Erkennung testen", onclick: () => bar("cameraTest.html") }),
             h("button", { class: "input-btn primary-btn", text: "Zu den Einstellungen", onclick: () => bar("settings.html") }))
     ].filter(Boolean));

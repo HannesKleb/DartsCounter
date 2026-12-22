@@ -77,10 +77,10 @@ public class ServiceController {
         return calibration.status();
     }
 
-    // startet auch die Kameras, falls sie noch nicht laufen
+    // startet auch die Kameras, falls sie noch nicht laufen; mode=improve behält die Würfe der letzten Kalibrierung
     @PostMapping("/calibration/start")
-    public CalibrationService.Status startCalibration() {
-        CalibrationService.Status status = calibration.start();
+    public CalibrationService.Status startCalibration(@RequestParam(name = "mode", defaultValue = "new") String mode) {
+        CalibrationService.Status status = calibration.start("improve".equals(mode));
         if (!simulate) startDetection();
         return status;
     }

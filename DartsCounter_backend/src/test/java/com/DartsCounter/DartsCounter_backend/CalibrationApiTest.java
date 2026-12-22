@@ -104,6 +104,25 @@ class CalibrationApiTest {
         assertTrue(done.get("errorMm").asDouble() < 3, "Fehler: " + done.get("errorMm"));
         assertTrue(Files.exists(dataDir.resolve("calibration.json")));
 
+        // verbessern: bisherige 10 Würfe bleiben, Rückgängig nimmt keine davon weg
+        JsonNode improve = call("/services/calibration/start?mode=improve", null, 200);
+        assertTrue(improve.get("improving").asBoolean());
+        assertEquals(10, improve.get("baseSamples").asInt());
+        assertEquals(10, improve.get("previousPoints").size());
+        assertEquals(10, call("/services/calibration/undo", null, 200).get("samples").asInt());
+        double[] extra = CalibrationMathTest.randomBoardPoint(random);
+        throwAt(extra[0], extra[1], random);
+        assertEquals(11, call("/services/calibration/point", Map.of("x", extra[0], "y", extra[1]), 200).get("samples").asInt());
+        JsonNode improved = call("/services/calibration/finish", null, 200);
+        assertEquals(11, improved.get("samples").asInt());
+        assertTrue(improved.get("errorMm").asDouble() < 3, "Fehler: " + improved.get("errorMm"));
+
+        // komplett neu: fängt bei 0 an
+        JsonNode fresh = call("/services/calibration/start?mode=new", null, 200);
+        assertEquals(0, fresh.get("samples").asInt());
+        assertTrue(!fresh.get("improving").asBoolean());
+        call("/services/calibration/cancel", null, 200);
+
         // jetzt normal spielen: Wurf in die T20
         throwAt(0, -103, random);
         mvc.perform(get("/services/lastHit"))
