@@ -21,6 +21,8 @@ document.addEventListener("DOMContentLoaded", () => runPage(async () => {
         document.getElementById(id).addEventListener("change", saveSettings);
     }
 
+    initSoundSettings();
+
     document.getElementById("export-btn").addEventListener("click", exportData);
     document.getElementById("import-file").addEventListener("change", importData);
     document.getElementById("delete-games").addEventListener("click", deleteAllGames);
@@ -98,6 +100,37 @@ async function saveSettings() {
     };
     await Store.set("settings", currentSettings);
     document.getElementById("settings-status").textContent = Store.offline ? "Nur lokal gespeichert" : "Gespeichert";
+}
+
+const SOUND_CHECKS = ["enabled", "callScores", "callRemaining", "callPlayer", "callDarts", "hitClick", "jingles", "bustTone"];
+
+function initSoundSettings() {
+    Sound.configure(currentSettings.sound);
+    const o = Sound.settings;
+    for (const key of SOUND_CHECKS) document.getElementById(`snd-${key}`).checked = o[key];
+    document.getElementById("snd-voice").value = o.voice;
+    document.getElementById("snd-volume").value = String(o.volume);
+    for (const el of document.querySelectorAll("#sound-section input, #sound-section select")) {
+        el.addEventListener("change", saveSoundSettings);
+    }
+    document.getElementById("snd-test").addEventListener("click", () => {
+        Sound.unlock();
+        if (Sound.settings.hitClick) Sound.effect("hit");
+        if (Sound.settings.jingles) setTimeout(() => Sound.effect("jingle"), 200);
+        Sound.say(["score-140", "require", "score-40"]);
+    });
+}
+
+async function saveSoundSettings() {
+    const sound = {
+        voice: document.getElementById("snd-voice").value,
+        volume: parseFloat(document.getElementById("snd-volume").value)
+    };
+    for (const key of SOUND_CHECKS) sound[key] = document.getElementById(`snd-${key}`).checked;
+    currentSettings = { ...currentSettings, sound };
+    Sound.configure(sound);
+    await Store.set("settings", currentSettings);
+    document.getElementById("sound-status").textContent = Store.offline ? "Nur lokal gespeichert" : "Gespeichert";
 }
 
 async function exportData() {

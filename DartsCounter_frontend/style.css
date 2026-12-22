@@ -1694,6 +1694,100 @@ option {
     }
 }
 
+/********* Ton & Stimme *********/
+.sound-toggle {
+    padding: 0 14px;
+    color: var(--muted);
+}
+.sound-toggle svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.settings-section label.check-row {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--text);
+    font-size: var(--text-base);
+    cursor: pointer;
+}
+.check-row input {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--accent);
+}
+.voice-group summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    cursor: pointer;
+    list-style: none;
+}
+.voice-group summary::-webkit-details-marker {
+    display: none;
+}
+.voice-group summary h3 {
+    margin: 0;
+}
+.voice-list {
+    display: flex;
+    flex-direction: column;
+    margin: var(--space-1) 0 0;
+    padding: 0;
+    list-style: none;
+}
+.voice-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "text actions" "state actions";
+    align-items: center;
+    column-gap: var(--space-2);
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+}
+.voice-text {
+    grid-area: text;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.voice-state {
+    grid-area: state;
+    color: var(--faint);
+    font-size: var(--text-sm);
+}
+.voice-row.done .voice-state {
+    color: var(--accent-ink);
+}
+.voice-row.recording .voice-state {
+    color: var(--danger-ink);
+}
+.voice-actions {
+    grid-area: actions;
+    display: flex;
+    gap: 6px;
+}
+.voice-actions .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: var(--control);
+    padding: 0;
+}
+.voice-actions .icon-btn svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 /********* Cricket *********/
 #cricket-board {
     display: flex;

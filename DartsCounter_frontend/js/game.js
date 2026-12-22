@@ -38,6 +38,7 @@ async function initGamePage() {
 
     render();
     initDetection();
+    initSoundToggle();
 }
 
 function showNoGame() {
@@ -62,11 +63,13 @@ function showNoGame() {
 function addDart(field, point = null) {
     if (!state || state.finished) return;
     newDart = { player: state.current, index: state.turn.length };
+    const before = state;
     const points = dartPoints();
     points.push(point ? { x: round1(point.x), y: round1(point.y) } : null);
     game.points = points;
     game.darts.push(field);
     afterChange();
+    announceDart(game, before, state, field);
 }
 
 function addHumanDart(field, point = null) {
@@ -529,6 +532,34 @@ function scheduleBot() {
         const hit = simulateThrowPoint(botTarget(state), player.level ?? settings.botLevel);
         addDart(hit.field, hit);
     }, settings.botDelayMs);
+}
+
+/********* Ton *********/
+
+// Ton-Schalter neben dem Kamera-Schalter; gemerkt in den Einstellungen
+function initSoundToggle() {
+    Sound.configure(settings.sound);
+    const bar = document.querySelector(".camera-bar");
+    if (!bar) return;
+    const button = h("button", {
+        type: "button", class: "camera-toggle sound-toggle", "aria-label": "Ton",
+        onclick: () => {
+            settings = { ...settings, sound: { ...Sound.settings, enabled: !Sound.settings.enabled } };
+            Sound.configure(settings.sound);
+            Store.set("settings", settings);
+            update();
+        }
+    });
+    const update = () => {
+        const on = Sound.settings.enabled;
+        button.classList.toggle("on", on);
+        button.setAttribute("aria-pressed", String(on));
+        button.replaceChildren(
+            icon(on ? "M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" : "M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"),
+            h("span", { text: "Ton" }));
+    };
+    update();
+    bar.insertBefore(button, bar.querySelector(".camera-status"));
 }
 
 /********* Hinweise *********/
