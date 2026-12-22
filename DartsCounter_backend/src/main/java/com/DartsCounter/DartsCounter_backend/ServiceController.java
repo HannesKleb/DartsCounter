@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -207,6 +209,15 @@ public class ServiceController {
         if (!simulate) throw new ApiException(HttpStatus.NOT_FOUND, "Simulation ist ausgeschaltet.");
         collector.flush();
         return ResponseEntity.noContent().build();
+    }
+
+    // Laptop: Kameras gleich beim Start einschalten, ohne Klick in der App
+    @Value("${dartscounter.cameras.autostart:false}")
+    private boolean autostart;
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void autostartCameras() {
+        if (autostart && !simulate) startDetection();
     }
 
     private void startDetection() {

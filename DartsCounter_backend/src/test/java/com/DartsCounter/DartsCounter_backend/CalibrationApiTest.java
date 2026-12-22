@@ -149,6 +149,13 @@ class CalibrationApiTest {
     }
 
     @Test
+    void frontendServedByBackend() throws Exception {
+        mvc.perform(get("/")).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/mainPages/index.html")).andExpect(status().isOk());
+        mvc.perform(get("/js/storage.js")).andExpect(status().isOk());
+    }
+
+    @Test
     void diagnosticsWithoutRunningCameras() throws Exception {
         mvc.perform(get("/services/debug/cameras")).andExpect(status().isOk());
         mvc.perform(get("/services/debug/camera/1"))
