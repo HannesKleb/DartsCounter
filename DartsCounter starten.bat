@@ -1,5 +1,6 @@
 @echo off
 rem DartsCounter auf dem Laptop starten: holt Updates, baut bei Bedarf neu, startet Kameras und oeffnet die App.
+rem 640x360 (16:9) statt 640x480: viele Webcams schneiden bei 4:3 links und rechts ab, 16:9 zeigt das ganze Bild.
 rem Eigene Einstellungen anhaengen, z. B.  "DartsCounter starten.bat" --dartscounter.cameras=1
 title DartsCounter
 setlocal EnableDelayedExpansion
@@ -39,5 +40,5 @@ if not "!BUILT!"=="!HEAD!" (
 )
 
 echo Starte DartsCounter. Dieses Fenster offen lassen, Schliessen beendet das Programm.
-java -Ddartscounter.cameras=1,2,3 -Ddartscounter.camera.fps=15 -Ddartscounter.detection.process-width=640 -Ddartscounter.detection.shadows=true -Ddartscounter.cameras.autostart=true -Ddartscounter.open-browser=true -jar target\DartsCounter_backend-0.0.1-SNAPSHOT.jar %*
+java -Ddartscounter.cameras=1,2,3 -Ddartscounter.camera.height-px=360 -Ddartscounter.camera.fps=15 -Ddartscounter.detection.process-width=640 -Ddartscounter.detection.shadows=true -Ddartscounter.cameras.autostart=true -Ddartscounter.open-browser=true -jar target\DartsCounter_backend-0.0.1-SNAPSHOT.jar %*
 pause
