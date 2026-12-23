@@ -55,6 +55,22 @@ class ThrowCollectorTest {
     }
 
     @Test
+    void lateCameraIsPairedAfterWindow() {
+        // Kamera 2 meldet erst nach dem Zeitfenster (Werfer stand davor): wird trotzdem zum Treffer zusammengelegt
+        collector.report(0, px(0, 0, -103));
+        collector.flush();
+        assertNull(collector.lastHit());
+        collector.report(1, px(1, 0, -103));
+        collector.flush();
+        assertEquals("T20", collector.lastHit().field());
+        // Nachzügler der dritten Kamera zählt nicht als eigener Treffer
+        long id = collector.lastHit().id();
+        collector.report(2, px(2, 0, -103));
+        collector.flush();
+        assertEquals(id, collector.lastHit().id());
+    }
+
+    @Test
     void singleCameraIsNotAHit() {
         collector.report(0, 300);
         collector.flush();

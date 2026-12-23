@@ -63,6 +63,26 @@ class DartFrameProcessorTest {
     }
 
     @Test
+    void mergedDartsKeepSeparateTips() {
+        // zwei Pfeile, deren Flights sich in dieser Kamera überdecken: ein Fleck, aber zwei Spitzen an der Kante
+        Mat m = mask();
+        fillRotatedRect(m, new Point(290, 300), new Size(8, 120), 15);
+        fillRotatedRect(m, new Point(350, 300), new Size(8, 120), -15);
+        fillRotatedRect(m, new Point(320, 345), new Size(70, 40), 0); // Flights verbinden beide
+        List<DartTracker.Tip> tips = find(m).tips();
+        assertEquals(2, tips.size(), "Spitzen: " + tips);
+    }
+
+    @Test
+    void wideBlobIsShownAsRejected() {
+        Mat m = mask();
+        fillRotatedRect(m, new Point(320, 300), new Size(60, 40), 0); // breiter Fleck ohne Spitze, z. B. Schatten
+        DartFrameProcessor.Detection d = find(m);
+        assertEquals(0, d.tips().size());
+        assertEquals(1, d.rejected().size());
+    }
+
+    @Test
     void severalDartsAreAllFound() {
         Mat m = mask();
         fillRotatedRect(m, new Point(100, 300), new Size(8, 120), 0);

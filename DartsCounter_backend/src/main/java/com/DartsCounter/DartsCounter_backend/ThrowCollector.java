@@ -33,6 +33,13 @@ public class ThrowCollector {
 
     static final double MATCH_MM = 20;  // so weit darf eine Sichtlinie am bisher berechneten Punkt vorbeigehen
     private static final int MAX_HITS = 50;
+    // Meldet nur eine Kamera, wird so lange auf eine zweite gewartet: eine Kamera, vor der der Werfer steht,
+    // meldet den Pfeil erst, wenn er aus dem Bild ist, oft erst nach dem Zeitfenster
+    static final long ORPHAN_MS = 4000;
+    private record Single(long time, int camera, Map<Integer, Double> pixels) {}
+    private final List<Single> singles = new ArrayList<>();
+    private record Recent(long time, Map<Integer, Double> pixels, Triangulator.Point point, String field) {}
+    private final java.util.Deque<Recent> recent = new java.util.ArrayDeque<>();
     private final Map<Long, Map<Integer, Double>> hitPixels = new HashMap<>(); // was die Kameras gesehen haben, für Korrekturen
 
     private static final class Group {
@@ -136,20 +143,65 @@ public class ThrowCollector {
             return;
         }
 
+        if (pixels.size() == 1) {
+            pixels = pairSingle(pixels, time);
+            if (pixels == null) return;
+            cams = pixels.keySet().stream().map(c -> String.valueOf(c + 1)).collect(java.util.stream.Collectors.joining(","));
+        }
+
         Triangulator.Point p = Triangulator.locate(pixels, calibration.models());
-        if (p == null) { // nur eine Kamera hat etwas gesehen
-            System.out.println(time + " verworfen: nur Kamera " + cams);
+        if (p == null) { // Sichtlinien fast parallel
+            System.out.println(time + " verworfen: Kamera " + cams + " ergibt keinen Schnittpunkt");
             return;
         }
         String field = BoardGeometry.fieldFromXY(p.x(), p.y());
         System.out.printf("%s Treffer %s (x=%.0f mm, y=%.0f mm) von Kamera %s%n", time, field, p.x(), p.y(), cams);
         synchronized (this) {
             hitPixels.put(nextId, Map.copyOf(pixels));
+            recent.addFirst(new Recent(System.currentTimeMillis(), Map.copyOf(pixels), p, field));
+            while (recent.size() > 10) recent.removeLast();
             hits.addFirst(new Hit(nextId++, field, BoardGeometry.fieldValue(field),
                     Math.round(p.x() * 10) / 10.0, Math.round(p.y() * 10) / 10.0,
                     calibration.isCalibrated(), System.currentTimeMillis()));
             while (hits.size() > MAX_HITS) hitPixels.remove(hits.removeLast().id());
         }
+    }
+
+    /**
+     * Meldung von nur einer Kamera: gehört sie als Nachzügler zu einem gerade gezählten Treffer, wird sie verworfen;
+     * wartet schon eine Einzelmeldung einer anderen Kamera, werden beide zusammengelegt; sonst wartet sie selbst.
+     * @return die zusammengelegten Pixel oder null (nichts weiter zu tun)
+     */
+    private synchronized Map<Integer, Double> pairSingle(Map<Integer, Double> pixels, String time) {
+        long now = System.currentTimeMillis();
+        int cam = pixels.keySet().iterator().next();
+        singles.removeIf(s -> {
+            boolean old = now - s.time() > ORPHAN_MS;
+            if (old) System.out.println(time + " verworfen: nur Kamera " + (s.camera() + 1) + " hat den Pfeil gesehen");
+            return old;
+        });
+        if (calibration.isCalibrated()) {
+            CameraModel model = calibration.models().get(cam);
+            for (Recent r : recent) {
+                if (now - r.time() > ORPHAN_MS || r.pixels().containsKey(cam) || model == null) continue;
+                double[] line = model.lineFor(pixels.get(cam));
+                if (Math.abs(line[0] * r.point().x() + line[1] * r.point().y() + line[2]) <= 2 * MATCH_MM) {
+                    System.out.println(time + " Kamera " + (cam + 1) + " kam zu spät, gehört zu Treffer " + r.field());
+                    return null;
+                }
+            }
+        }
+        for (Single s : singles) {
+            if (s.camera() != cam) {
+                singles.remove(s);
+                Map<Integer, Double> merged = new TreeMap<>(s.pixels());
+                merged.putAll(pixels);
+                return merged;
+            }
+        }
+        singles.add(new Single(now, cam, pixels));
+        System.out.println(time + " Kamera " + (cam + 1) + " allein, wartet auf eine zweite");
+        return null;
     }
 
     /** Kamerapixel eines Treffers oder null, wenn er schon zu alt ist. */

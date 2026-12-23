@@ -30,6 +30,9 @@ class DartFrameProcessor {
     static final double MIN_ELONGATION = 1.5;    // höher als breit
     // die Spitze liegt an der Scheibenkante (etwa Bildmitte); was erst im äußersten Fünftel beginnt, ist der Raum
     static final double MAX_TIP_SHARE = 0.8;
+    // Spitzen getrennter Pfeile in einem Fleck: so nah an der Kante (Anteil der Höhe), so weit auseinander (der Breite)
+    static final double TIP_BAND_SHARE = 0.02;
+    static final double TIP_GAP_SHARE = 0.03;
     // ändert sich mehr als dieser Anteil des Bildes, war es ein Lichtwechsel (z. B. Weißabgleich der Kamera)
     static final double GLOBAL_CHANGE_SHARE = 0.15;
     // ändert sich mehr als dieser Anteil, ist eine Hand oder ein Arm im Bild (Pfeile allein: 1-2 %)
@@ -69,6 +72,7 @@ class DartFrameProcessor {
     /** zuletzt ausgewertetes (ggf. verkleinertes) Bild und die darin gefundenen Spitzen, für die Diagnose */
     Mat lastWork;
     volatile List<DartTracker.Tip> lastTips = List.of();
+    volatile List<Rejected> lastRejected = List.of(); // für das Debug-Bild: rote Flecken, die kein Pfeil waren
     volatile boolean lastBigMotion;
 
     DartFrameProcessor(int fps, int stableFrames, int processWidth, boolean tipAtTop) {
@@ -150,6 +154,7 @@ class DartFrameProcessor {
         if (changed > GLOBAL_CHANGE_SHARE) {
             mask.copyTo(cleaned);
             lastTips = List.of();
+            lastRejected = List.of();
             lastBigMotion = true;
             // kurz (Gestell wackelt beim Einschlag, Schatten vom Werfer): Hintergrund behalten, sonst würden noch
             // nicht gemeldete Pfeile in den Hintergrund übernommen und gingen verloren
@@ -175,6 +180,7 @@ class DartFrameProcessor {
 
         Detection d = findTips(cleaned, tipAtTop);
         lastTips = d.tips();
+        lastRejected = d.rejected();
         lastBigMotion = d.bigMotion() || changed > BIG_MOTION_SHARE;
         List<Double> found = tracker.update(d.tips(), d.bigMotion() || changed > BIG_MOTION_SHARE);
         if (toCameraPx == 1) return found;
@@ -196,7 +202,14 @@ class DartFrameProcessor {
                 work.cols() * 0.02, work.rows() * 0.04, fps * 60);
     }
 
-    record Detection(List<DartTracker.Tip> tips, boolean bigMotion) {}
+    record Detection(List<DartTracker.Tip> tips, boolean bigMotion, List<Rejected> rejected) {
+        Detection(List<DartTracker.Tip> tips, boolean bigMotion) {
+            this(tips, bigMotion, List.of());
+        }
+    }
+
+    /** verworfener Fleck mit Grund, wird im Debug-Bild gelb eingezeichnet */
+    record Rejected(int x, int y, int width, int height, String reason) {}
 
     /** Sucht in einer binären Maske alle Flecken, die wie ein Pfeil aussehen, und gibt ihre Spitzen zurück. */
     static Detection findTips(Mat binary, boolean tipAtTop) {
@@ -210,20 +223,59 @@ class DartFrameProcessor {
         hierarchy.release();
 
         List<DartTracker.Tip> tips = new ArrayList<>();
+        List<Rejected> rejected = new ArrayList<>();
         boolean bigMotion = false;
+        double band = Math.max(3, binary.rows() * TIP_BAND_SHARE);
+        double gap = Math.max(4, binary.cols() * TIP_GAP_SHARE);
         for (MatOfPoint contour : contours) {
             double area = Imgproc.contourArea(contour);
             Rect box = Imgproc.boundingRect(contour);
+            String reason = null;
             if (area > maxArea || (box.width > maxWidth && area > minArea)) {
                 bigMotion = true; // Hand oder Arm
-            } else if (area >= minArea && box.height >= minHeight && box.height >= MIN_ELONGATION * box.width) {
-                DartTracker.Tip t = tip(contour.toArray(), tipAtTop);
-                double share = tipAtTop ? t.y() / binary.rows() : 1 - t.y() / binary.rows();
-                if (share <= MAX_TIP_SHARE) tips.add(t);
+                reason = "gross";
+            } else if (area < minArea) {
+                if (box.height >= minHeight / 2) reason = "klein"; // winzige Krümel nicht einzeichnen
+            } else if (box.height < minHeight) {
+                reason = "kurz";
+            } else {
+                // Mehrere Pfeile, die in dieser Kamera zu einem Fleck verschmelzen, haben trotzdem getrennte Spitzen
+                // an der Scheibenkante: jede einzeln melden
+                List<DartTracker.Tip> found = tips(contour.toArray(), tipAtTop, band, gap);
+                if (found.size() < 2 && box.height < MIN_ELONGATION * box.width) {
+                    reason = "breit";
+                } else {
+                    for (DartTracker.Tip t : found) {
+                        double share = tipAtTop ? t.y() / binary.rows() : 1 - t.y() / binary.rows();
+                        if (share <= MAX_TIP_SHARE) tips.add(t);
+                        else reason = "unten";
+                    }
+                }
             }
+            if (reason != null) rejected.add(new Rejected(box.x, box.y, box.width, box.height, reason));
             contour.release();
         }
-        return new Detection(tips, bigMotion);
+        return new Detection(tips, bigMotion, rejected);
+    }
+
+    // Spitzen eines Flecks: Punkte nah an der Scheibenkante, nach Lücken in x in einzelne Pfeile getrennt
+    private static List<DartTracker.Tip> tips(Point[] points, boolean tipAtTop, double band, double gap) {
+        double edge = tipAtTop ? Double.MAX_VALUE : -Double.MAX_VALUE;
+        for (Point p : points) edge = tipAtTop ? Math.min(edge, p.y) : Math.max(edge, p.y);
+        List<Point> near = new ArrayList<>();
+        for (Point p : points) if (Math.abs(p.y - edge) <= band) near.add(p);
+        near.sort((a, b) -> Double.compare(a.x, b.x));
+        List<DartTracker.Tip> result = new ArrayList<>();
+        int start = 0;
+        for (int i = 1; i <= near.size(); i++) {
+            if (i == near.size() || near.get(i).x - near.get(i - 1).x > gap) {
+                result.add(tip(near.subList(start, i).toArray(new Point[0]), tipAtTop));
+                start = i;
+            }
+        }
+        // nur ein Pfeil: wie bisher die äußerste Stelle des ganzen Flecks
+        if (result.size() <= 1) return List.of(tip(points, tipAtTop));
+        return result;
     }
 
     // Mittelwert der Punkte, die höchstens 3 px vom äußersten Ende (Scheibenseite) entfernt sind

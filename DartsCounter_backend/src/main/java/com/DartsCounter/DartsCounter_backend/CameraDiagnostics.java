@@ -35,6 +35,7 @@ public class CameraDiagnostics {
     private final Mat image = new Mat();
     private final Mat mask = new Mat();
     private List<DartTracker.Tip> tips = List.of();
+    private List<DartFrameProcessor.Rejected> rejected = List.of();
     private double scale = 1;
 
     CameraDiagnostics(int camera, String source) {
@@ -57,6 +58,7 @@ public class CameraDiagnostics {
                 p.lastWork.copyTo(image);
                 p.cleaned.copyTo(mask);
                 tips = p.lastTips;
+                rejected = p.lastRejected;
                 scale = toCameraPx;
             }
         }
@@ -85,6 +87,12 @@ public class CameraDiagnostics {
             tinted.copyTo(out, mask);
             red.release();
             tinted.release();
+        }
+        // gelb: rote Flecken, die nicht als Pfeil gezählt wurden, mit Grund
+        for (DartFrameProcessor.Rejected r : rejected) {
+            Imgproc.rectangle(out, new Point(r.x(), r.y()), new Point(r.x() + r.width(), r.y() + r.height()), new Scalar(0, 220, 255), 1);
+            Imgproc.putText(out, r.reason(), new Point(r.x(), r.y() + r.height() + 14),
+                    Imgproc.FONT_HERSHEY_SIMPLEX, 0.45, new Scalar(0, 220, 255), 1);
         }
         for (DartTracker.Tip t : tips) {
             Imgproc.circle(out, new Point(t.x(), t.y()), 8, new Scalar(0, 255, 0), 2);
