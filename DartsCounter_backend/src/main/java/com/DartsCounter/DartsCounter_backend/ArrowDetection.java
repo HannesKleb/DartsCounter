@@ -356,6 +356,11 @@ public class ArrowDetection {
                     collector.report(camera, x * toFullPx);
                     diag.reported(x * toFullPx);
                 }
+                // welche Pfeile die Kamera gerade sieht (für verdeckte Pfeile), nur in ruhigen Bildern
+                if (!processor.lastBigMotion && processor.lastWork != null) {
+                    double toCam = (double) frame.cols() / processor.lastWork.cols() * toFullPx;
+                    collector.present(camera, processor.lastTips.stream().map(t -> t.x() * toCam).toList());
+                }
                 // Diagnose: tatsächliche Bildrate und alle 4 Bilder ein Vorschaubild
                 fpsWindowFrames++;
                 long now = System.nanoTime();

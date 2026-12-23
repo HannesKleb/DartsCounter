@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,36 @@ class ThrowCollectorTest {
         assertEquals("T20", hits.get(0).field());
         assertEquals("D20", hits.get(1).field());
         assertTrue(collector.hitsAfter(hits.get(1).id()).isEmpty());
+    }
+
+    // mit den Sollwerten kalibrieren, damit die Prüfung über die dritte Kamera greift
+    private void calibrate() {
+        calibration.start();
+        double[][] points = {{0, -103}, {0, 103}, {103, 0}, {-103, 0}, {60, -60}, {-60, 60}, {60, 60}, {-60, -60},
+                {0, -160}, {150, 40}, {-140, -50}, {20, 10}};
+        for (double[] p : points) {
+            calibration.offerThrow(Map.of(0, px(0, p[0], p[1]), 1, px(1, p[0], p[1]), 2, px(2, p[0], p[1])));
+            calibration.addPoint(p[0], p[1]);
+        }
+        calibration.finish();
+    }
+
+    @Test
+    void occludedDartUsesColumnOfDartInFront() throws Exception {
+        calibrate();
+        collector.orphanMs = 200;
+        // Pfeil 1 in der T20, alle Kameras sehen ihn
+        for (int cam = 0; cam < 3; cam++) collector.report(cam, px(cam, 0, -103));
+        // Pfeil 2 knapp daneben: Kamera 1 und 3 sehen ihn in derselben Spalte wie Pfeil 1 (verdeckt), nur Kamera 2 meldet
+        double x2 = 8, y2 = -100;
+        collector.present(0, List.of(px(0, 0, -103)));
+        collector.present(2, List.of(px(2, x2, y2)));
+        collector.report(1, px(1, x2, y2));
+        collector.flush();
+        Thread.sleep(600);
+        List<ThrowCollector.Hit> hits = collector.hitsAfter(0);
+        assertEquals(2, hits.size(), "Treffer: " + hits);
+        assertEquals("T20", hits.get(1).field());
     }
 
     @Test

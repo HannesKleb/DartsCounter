@@ -35,9 +35,14 @@ public class ThrowCollector {
     private static final int MAX_HITS = 50;
     // Meldet nur eine Kamera, wird so lange auf eine zweite gewartet: eine Kamera, vor der der Werfer steht,
     // meldet den Pfeil erst, wenn er aus dem Bild ist, oft erst nach dem Zeitfenster
-    static final long ORPHAN_MS = 4000;
+    long orphanMs = 4000; // in Tests kürzer
     private record Single(long time, int camera, Map<Integer, Double> pixels) {}
     private final List<Single> singles = new ArrayList<>();
+    // Spalten der Pfeile, die jede Kamera gerade sieht (auch alte): für Pfeile, die in einer Kamera hinter
+    // einem anderen stecken und deshalb nicht neu gemeldet werden
+    private final Map<Integer, List<Double>> present = new HashMap<>();
+    private final Map<Integer, Long> presentAt = new HashMap<>();
+    static final double OCCLUDED_MATCH_PX = 15; // so genau muss die dritte Kamera zur Vermutung passen
     private record Recent(long time, Map<Integer, Double> pixels, Triangulator.Point point, String field) {}
     private final java.util.Deque<Recent> recent = new java.util.ArrayDeque<>();
     private final Map<Long, Map<Integer, Double>> hitPixels = new HashMap<>(); // was die Kameras gesehen haben, für Korrekturen
@@ -71,6 +76,12 @@ public class ThrowCollector {
         this.calibration = calibration;
         this.windowMs = windowMs;
         this.cameraCount = cameras.length;
+    }
+
+    /** Von jedem Kamera-Thread nach jedem ruhigen Bild: Spalten aller Pfeile, die die Kamera gerade sieht. */
+    public synchronized void present(int camera, List<Double> columns) {
+        present.put(camera, List.copyOf(columns));
+        presentAt.put(camera, System.currentTimeMillis());
     }
 
     // von jedem Kamera-Thread aufgerufen
@@ -146,9 +157,13 @@ public class ThrowCollector {
         if (pixels.size() == 1) {
             pixels = pairSingle(pixels, time);
             if (pixels == null) return;
-            cams = pixels.keySet().stream().map(c -> String.valueOf(c + 1)).collect(java.util.stream.Collectors.joining(","));
         }
 
+        count(pixels, time);
+    }
+
+    private void count(Map<Integer, Double> pixels, String time) {
+        String cams = pixels.keySet().stream().map(c -> String.valueOf(c + 1)).collect(java.util.stream.Collectors.joining(","));
         Triangulator.Point p = Triangulator.locate(pixels, calibration.models());
         if (p == null) { // Sichtlinien fast parallel
             System.out.println(time + " verworfen: Kamera " + cams + " ergibt keinen Schnittpunkt");
@@ -175,15 +190,10 @@ public class ThrowCollector {
     private synchronized Map<Integer, Double> pairSingle(Map<Integer, Double> pixels, String time) {
         long now = System.currentTimeMillis();
         int cam = pixels.keySet().iterator().next();
-        singles.removeIf(s -> {
-            boolean old = now - s.time() > ORPHAN_MS;
-            if (old) System.out.println(time + " verworfen: nur Kamera " + (s.camera() + 1) + " hat den Pfeil gesehen");
-            return old;
-        });
         if (calibration.isCalibrated()) {
             CameraModel model = calibration.models().get(cam);
             for (Recent r : recent) {
-                if (now - r.time() > ORPHAN_MS || r.pixels().containsKey(cam) || model == null) continue;
+                if (now - r.time() > orphanMs || r.pixels().containsKey(cam) || model == null) continue;
                 double[] line = model.lineFor(pixels.get(cam));
                 if (Math.abs(line[0] * r.point().x() + line[1] * r.point().y() + line[2]) <= 2 * MATCH_MM) {
                     System.out.println(time + " Kamera " + (cam + 1) + " kam zu spät, gehört zu Treffer " + r.field());
@@ -199,9 +209,69 @@ public class ThrowCollector {
                 return merged;
             }
         }
-        singles.add(new Single(now, cam, pixels));
+        Single single = new Single(now, cam, pixels);
+        singles.add(single);
         System.out.println(time + " Kamera " + (cam + 1) + " allein, wartet auf eine zweite");
+        timer.schedule(() -> resolveSingle(single), orphanMs, TimeUnit.MILLISECONDS);
         return null;
+    }
+
+    // Keine zweite Kamera hat gemeldet: wahrscheinlich steckt der Pfeil dort hinter einem anderen. Dann sieht sie ihn
+    // in derselben Spalte wie den alten Pfeil. Diese Spalten durchprobieren; die dritte Kamera muss dazu passen.
+    private void resolveSingle(Single single) {
+        Map<Integer, Double> best = null;
+        String how = null;
+        synchronized (this) {
+            if (!singles.remove(single)) return; // inzwischen zusammengelegt
+            if (calibration.isCalibrated()) {
+                Map<Integer, CameraModel> models = calibration.models();
+                long now = System.currentTimeMillis();
+                double bestScore = Double.MAX_VALUE;  // nur Kandidaten, die eine dritte Kamera bestätigt
+                Map<Integer, Double> unchecked = null; // Kandidaten ohne dritte Kamera: nur nehmen, wenn es genau einer ist
+                int uncheckedCount = 0;
+                for (int other = 0; other < cameraCount; other++) {
+                    if (other == single.camera() || !fresh(other, now)) continue;
+                    for (double col : present.get(other)) {
+                        Map<Integer, Double> pair = new TreeMap<>(single.pixels());
+                        pair.put(other, col);
+                        Triangulator.Point p = Triangulator.locate(pair, models);
+                        if (p == null || Math.hypot(p.x(), p.y()) > CalibrationService.MAX_BOARD_MM) continue;
+                        // dritte Kamera prüfen, wenn sie gerade Pfeile sieht
+                        double score = Double.NaN;
+                        for (int third = 0; third < cameraCount; third++) {
+                            if (third == single.camera() || third == other || !fresh(third, now) || models.get(third) == null) continue;
+                            double expected = models.get(third).pixel(p.x(), p.y());
+                            score = present.get(third).stream().mapToDouble(c -> Math.abs(c - expected)).min().orElse(Double.MAX_VALUE);
+                        }
+                        if (Double.isNaN(score)) {
+                            uncheckedCount++;
+                            unchecked = pair;
+                        } else if (score < bestScore) {
+                            bestScore = score;
+                            best = pair;
+                            how = "Kamera " + (other + 1) + " verdeckt";
+                        }
+                    }
+                }
+                if (bestScore > OCCLUDED_MATCH_PX) best = null;
+                if (best == null && uncheckedCount == 1) {
+                    best = unchecked;
+                    how = "andere Kamera verdeckt";
+                }
+            }
+        }
+        String time = java.time.LocalTime.now().format(ArrowDetection.CLOCK);
+        if (best == null) {
+            System.out.println(time + " verworfen: nur Kamera " + (single.camera() + 1) + " hat den Pfeil gesehen");
+            return;
+        }
+        System.out.println(time + " " + how + ", nimmt den Pfeil, der dort schon steckt");
+        count(best, time);
+    }
+
+    private boolean fresh(int camera, long now) {
+        Long at = presentAt.get(camera);
+        return at != null && now - at < 10_000 && present.get(camera) != null && !present.get(camera).isEmpty();
     }
 
     /** Kamerapixel eines Treffers oder null, wenn er schon zu alt ist. */
