@@ -5,7 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Darts Counter</title>
     <link rel="stylesheet" href="../style.css">
-    <script src="../script.js"></script>
+    <script src="../js/storage.js" defer></script>
+    <script src="../js/app.js" defer></script>
+    <script src="../js/accounts.js" defer></script>
+    <script src="../js/dartboard.js" defer></script>
+    <script src="../js/sound.js" defer></script>
+    <script src="../js/settingsPage.js" defer></script>
 </head>
 <body>
     <div class="header">
@@ -14,15 +19,114 @@
             <h2>Einstellungen</h2>
         </div>
     </div>
-    <div class="content">
-        
+    <div class="content settings">
+        <section class="settings-section">
+            <h3>Konto</h3>
+            <p class="hint" id="account-status"></p>
+            <div class="settings-row" id="account-actions"></div>
+        </section>
+        <section class="settings-section">
+            <h3>Verbindung</h3>
+            <label>Backend-Adresse (leer = automatisch)
+                <input type="text" id="backend-url" placeholder="z. B. https://darts.deine-domain.de">
+            </label>
+            <div class="settings-row">
+                <button class="input-btn" id="backend-save">Speichern &amp; testen</button>
+                <span id="backend-status" class="hint"></span>
+            </div>
+            <p class="hint" id="backend-source"></p>
+            <div class="settings-row">
+                <span id="sync-status" class="hint"></span>
+                <button class="input-btn" id="sync-now" hidden>Jetzt hochladen</button>
+            </div>
+        </section>
+        <section class="settings-section">
+            <h3>Kameras</h3>
+            <p class="hint">Nach dem Aufbau und nach jedem Verstellen einer Kamera einmal kalibrieren, damit die Pfeile genau erkannt werden.</p>
+            <div class="settings-row">
+                <button class="input-btn" onclick="bar('calibration.html')">Kameras kalibrieren</button>
+                <button class="input-btn" onclick="bar('cameraTest.html')">Erkennung testen</button>
+            </div>
+        </section>
+        <section class="settings-section">
+            <h3>Spiel</h3>
+            <label>Standard-Eingabe
+                <select id="input-mode">
+                    <option value="keyboard">Tastatur</option>
+                    <option value="board">Scheibe</option>
+                </select>
+            </label>
+            <label>Pfeilerkennung (Kameras) im Spiel
+                <select id="auto-detect">
+                    <option value="off">Aus</option>
+                    <option value="on">An: erkannte Darts automatisch eintragen</option>
+                </select>
+            </label>
+            <label>Standard-Stärke für neue Bots
+                <select id="bot-level">
+                    <option value="easy">Leicht</option>
+                    <option value="medium">Mittel</option>
+                    <option value="hard">Schwer</option>
+                </select>
+            </label>
+            <label>Bot-Geschwindigkeit
+                <select id="bot-delay">
+                    <option value="300">Schnell</option>
+                    <option value="700">Normal</option>
+                    <option value="1200">Langsam</option>
+                </select>
+            </label>
+            <span id="settings-status" class="hint"></span>
+        </section>
+        <section class="settings-section" id="sound-section">
+            <h3>Ton &amp; Stimme</h3>
+            <label class="check-row"><input type="checkbox" id="snd-enabled"> Ton an</label>
+            <label>Stimme
+                <select id="snd-voice">
+                    <option value="recorded">Aufnahmen (fehlende sagt die Systemstimme)</option>
+                    <option value="system">Nur Systemstimme</option>
+                    <option value="off">Keine Stimme</option>
+                </select>
+            </label>
+            <label>Lautstärke
+                <input type="range" id="snd-volume" min="0" max="1" step="0.05">
+            </label>
+            <p class="hint">Ansagen</p>
+            <label class="check-row"><input type="checkbox" id="snd-callScores"> Punkte jeder Aufnahme, Überworfen, Game shot</label>
+            <label class="check-row"><input type="checkbox" id="snd-callRemaining"> Restpunkte, wenn ein Finish möglich ist</label>
+            <label class="check-row"><input type="checkbox" id="snd-callPlayer"> Wer dran ist (Name)</label>
+            <label class="check-row"><input type="checkbox" id="snd-callDarts"> Jeden einzelnen Dart</label>
+            <p class="hint">Töne</p>
+            <label class="check-row"><input type="checkbox" id="snd-hitClick"> Klick bei jedem Treffer</label>
+            <label class="check-row"><input type="checkbox" id="snd-jingles"> Jingle bei 180, High Finish und Sieg</label>
+            <label class="check-row"><input type="checkbox" id="snd-bustTone"> Ton bei Überworfen</label>
+            <div class="settings-row">
+                <button class="input-btn" id="snd-test">Probe hören</button>
+                <button class="input-btn" onclick="bar('voice.html')">Stimme aufnehmen</button>
+            </div>
+            <span id="sound-status" class="hint"></span>
+        </section>
+        <section class="settings-section">
+            <h3>Daten</h3>
+            <div class="settings-row">
+                <button class="input-btn" id="export-btn">Backup herunterladen</button>
+                <label class="input-btn file-btn">Backup einspielen
+                    <input type="file" id="import-file" accept="application/json,.json" hidden>
+                </label>
+            </div>
+            <div class="settings-row">
+                <button class="danger-btn" id="delete-games">Alle Spiele löschen</button>
+                <button class="danger-btn" id="delete-players">Alle Spieler löschen</button>
+            </div>
+            <span id="data-status" class="hint"></span>
+        </section>
     </div>
-    <div class="bar">
-        <button class="bar-btn" id="main" onclick="bar(`index.html`)">Hauptseite</button>
-        <button class="bar-btn" id="player" onclick="bar(`player.html`)">Spieler</button>
-        <button class="bar-btn" id="stats" onclick="bar(`stats.html`)">Statistiken</button>
-        <button class="bar-btn" id="allGames" onclick="bar(`allGames.html`)">Alle Spiele</button>
-        <button class="bar-btn-active" id="settings" onclick="bar(`settings.html`)">Einstellungen</button>
-    </div>
+    <nav class="bar" aria-label="Hauptmenü">
+        <button class="bar-btn" id="main" onclick="bar('index.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg><span>Spielen</span></button>
+        <button class="bar-btn" id="player" onclick="bar('player.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg><span>Spieler</span></button>
+        <button class="bar-btn" id="stats" onclick="bar('stats.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Statistik</span></button>
+        <button class="bar-btn" id="allGames" onclick="bar('allGames.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Verlauf</span></button>
+        <button class="bar-btn-active" id="settings" aria-current="page" onclick="bar('settings.html')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Mehr</span></button>
+    </nav>
 </body>
 </html>
